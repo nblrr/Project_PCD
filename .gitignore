@@ -5,16 +5,15 @@ __pycache__/
 venv/
 .venv/
 env/
-AGENTS.MD
-IDEA.md
 
+AGENTS.MD
+docs/
+audit/
 research/dataset/*.zip
 research/dataset/BBBC005_v1_ground_truth/
 data/
 *.zip
 *.tar.gz
-
 paper/
-
 .DS_Store
 Thumbs.db

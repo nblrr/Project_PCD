@@ -20,17 +20,6 @@ Evaluasi dijalankan pada subset terstratifikasi dengan variasi kepadatan sel $C 
 
 ---
 
-## 2. Pembagian Peran & Tanggung Jawab Tim (4 Orang)
-
-| Anggota | Peran & Fokus | Modul Kode (`src/`) | Eksperimen Utama | Rencana Bab Paper IEEE |
-|---|---|---|---|---|
-| **A1** | **Project Lead & Data Engineer** | `dataset.py`, `download_subset.py`, `run_experiments.py` | **Eksperimen 1** (Komparasi metode, sweep parameter, benchmark CellProfiler) | **Bab I** (Pendahuluan) + **Bab IV** (Tabel Komparasi) |
-| **A2** | **Preprocessing & Baseline Engineer** | `preprocessing.py`, `baseline.py` | **Eksperimen 4** (Kualitas mask foreground IoU/Dice pada $F_1$) | **Bab II** (Metodologi: Preprocessing & Baseline) + Abstrak |
-| **A3** | **Marker & Watershed Engineer** | `markers.py` (M1, M2, M3), `watershed.py` | **Eksperimen 2** (Sensitivitas kepadatan sel & tuning parameter) | **Bab II** (Metodologi: Strategi Marker & Watershed) |
-| **A4** | **Evaluation & Visualization Engineer** | `metrics.py`, `visualizer.py` | **Eksperimen 3** (Ketahanan terhadap blur & plotting grafik) | **Bab III** (Setup Eksperimen) + **Bab V** (Kesimpulan) |
-
----
-
 ## 3. Dataset Benchmark: BBBC005 v1
 
 Dataset berasal dari **Broad Bioimage Benchmark Collection (BBBC005 v1)** (Ljosa et al., 2012; simulasi SIMCEP oleh Lehmussola et al., 2007):
@@ -101,17 +90,16 @@ Luaran eksperimen tersimpan di `results/`:
 
 ```text
 PCD_PROJECT/
-├── README.md                                  # Dokumentasi utama proyek
-├── PROJECT_HANDOFF.md                         # Catatan audit teknis & status lanjutan
+├── README.md                                  # Dokumentasi utama & panduan menjalankan kode
 ├── requirements.txt                           # Dependensi Python (numpy, opencv, scipy, skimage, matplotlib, pandas)
 ├── .gitignore                                 # Aturan ignore file data/zip besar & artefak lokal
 │
-├── docs/                                      # Dokumen perencanaan, desain & kontrak kuliah
+├── docs/                                      # Dokumen perencanaan, desain, & panduan IEEE
 │   ├── 8. Penjelasan Final Project.pptx       # Kontrak kuliah & ketentuan dosen pengampu
 │   ├── Dokumen_Perencanaan_Proyek_PCD_Cell_Counting.pdf
-│   ├── PROJECT_PLAN.md                        # WBS dan status fase proyek
-│   ├── detail_proyek.md                       # Ringkasan praktis alur & hasil eksperimen
-│   ├── research_design_cell_counting.md       # Spesifikasi desain riset & catatan kalibrasi
+│   ├── PROJECT_PLAN.md                        # Status fase, WBS, log audit kode, & ringkasan hasil
+│   ├── research_design_cell_counting.md       # Desain riset, RQ1–RQ3, formulasi matematis, & batasan
+│   ├── PANDUAN_PENULISAN_PAPER_IEEE.md        # Ketentuan format IEEE A4, tipografi, & data terverifikasi
 │   └── contoh/                                # 5 artikel rujukan gaya penulisan paper IEEE
 │
 ├── research/                                  # Arsip dataset & paper rujukan primer
@@ -143,25 +131,30 @@ PCD_PROJECT/
 │   ├── images/
 │   └── masks/
 │
-└── results/                                   # Luaran CSV & figur eksperimen (di-track git)
-    ├── metrics_summary.csv
-    ├── metrics_detailed.csv
-    ├── metrics_spatial_f1.csv
-    ├── spatial_summary.csv
-    ├── parameter_sweep.csv
-    ├── benchmark_comparison.csv
-    └── figures/
+├── results/                                   # Luaran CSV & figur eksperimen (di-track git)
+│   ├── metrics_summary.csv
+│   ├── metrics_detailed.csv
+│   ├── metrics_spatial_f1.csv
+│   ├── spatial_summary.csv
+│   ├── parameter_sweep.csv
+│   ├── benchmark_comparison.csv
+│   └── figures/
+│
+└── paper/                                     # Artikel ilmiah IEEE & diagram alir (di-ignore git)
+    ├── paper_ieee_bbbc005.docx
+    └── fig0_pipeline_flowchart.png
 ```
 
-*(Catatan: Direktori `paper/` untuk draf artikel IEEE `.docx` ditunda hingga peninjauan kode & eksperimen final disetujui.)*
+*(Catatan: Rangkuman status fase, log perbaikan kode, dan tabel hasil terverifikasi tersimpan di [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md), sedangkan formulasi matematis dan batasan penelitian dirangkum di [docs/research_design_cell_counting.md](docs/research_design_cell_counting.md).)*
 
 ---
 
 ## 6. Referensi Kunci
 
-1. **L. Vincent & P. Soille (1991).** *Watersheds in digital spaces: an efficient algorithm based on immersion simulations.* IEEE TPAMI, 13(6), 583–598. DOI: `10.1109/34.87344`.
-2. **N. Otsu (1979).** *A threshold selection method from gray-level histograms.* IEEE TSMC, 9(1), 62–66. DOI: `10.1109/TSMC.1979.4310076`.
-3. **V. Ljosa, K. L. Sokolnicki, & A. E. Carpenter (2012).** *Annotated high-throughput microscopy image sets for validation.* Nature Methods, 9(7), 637. DOI: `10.1038/nmeth.2083`.
-4. **A. Lehmussola, P. Ruusuvuori, J. Selinummi, H. Huttunen, & O. Yli-Harja (2007).** *Computational framework for simulating fluorescence microscope images with cell populations.* IEEE TMI, 26(7), 1010–1016. DOI: `10.1109/TMI.2007.896925`.
-5. **M.-A. Bray, A. N. Fraser, T. P. Hasaka, & A. E. Carpenter (2012).** *Workflow and metrics for image quality control in large-scale high-content screens.* J. Biomol. Screen., 17(2), 266–274. DOI: `10.1177/1087057111420292`.
+1. **V. Ljosa, K. L. Sokolnicki, & A. E. Carpenter (2012).** *Annotated high-throughput microscopy image sets for validation.* Nature Methods, 9(7), 637. DOI: `10.1038/nmeth.2083`.
+2. **M.-A. Bray, A. N. Fraser, T. P. Hasaka, & A. E. Carpenter (2012).** *Workflow and metrics for image quality control in large-scale high-content screens.* J. Biomol. Screen., 17(2), 266–274. DOI: `10.1177/1087057111420292`.
+3. **N. Otsu (1979).** *A threshold selection method from gray-level histograms.* IEEE TSMC, 9(1), 62–66. DOI: `10.1109/TSMC.1979.4310076`.
+4. **L. Vincent & P. Soille (1991).** *Watersheds in digital spaces: an efficient algorithm based on immersion simulations.* IEEE TPAMI, 13(6), 583–598. DOI: `10.1109/34.87344`.
+5. **L. Vincent (1993).** *Morphological grayscale reconstruction in image analysis: applications and efficient algorithms.* IEEE TIP, 2(2), 176–201. DOI: `10.1109/83.217222`.
 6. **R. C. Gonzalez & R. E. Woods (2018).** *Digital Image Processing*, 4th Edition, Pearson.
+7. **A. Lehmussola, P. Ruusuvuori, J. Selinummi, H. Huttunen, & O. Yli-Harja (2007).** *Computational framework for simulating fluorescence microscope images with cell populations.* IEEE TMI, 26(7), 1010–1016. DOI: `10.1109/TMI.2007.896925`.
