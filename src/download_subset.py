@@ -7,8 +7,6 @@ tanpa perlu memproses seluruh dataset mentah 1.8 GB.
 """
 
 from pathlib import Path
-import sys
-import pandas as pd
 
 from src.dataset import (
     load_metadata_csv,

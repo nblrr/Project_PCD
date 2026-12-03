@@ -8,84 +8,92 @@
 
 ## 1. Ringkasan Proyek
 
-Penelitian ini bertujuan untuk mengatasi permasalahan **sel yang saling menempel atau bertumpang-tindih (*touching/overlapping cells*)** pada citra mikroskopi fluoresensi. Pendekatan segmentasi ambang biner global (*Otsu Thresholding*) cenderung mengenali kluster sel sebagai satu objek tunggal, menyebabkan galat *under-counting* yang signifikan.
+Penelitian ini mengatasi permasalahan **sel yang saling menempel atau bertumpang-tindih (*touching/overlapping cells*)** pada citra mikroskopi fluoresensi. Pendekatan ambang biner global (*Otsu Thresholding*) menggabungkan kluster sel menjadi satu komponen terhubung, sehingga menyebabkan *under-counting* yang berat pada kepadatan sedang hingga tinggi.
 
-Proyek ini menginvestigasi perbandingan matematis **3 strategi pembentukan marker** pada *Euclidean Distance Transform* (EDT) sebelum proses *Marker-Controlled Watershed* (Vincent & Soille, 1991):
-1. **M1 — Local Maxima Peak Finding** (variasi radius supresi $r_{\min}$)
-2. **M2 — $h$-Maxima Transform** (variasi ketinggian supresi kedalaman $h$)
-3. **M3 — Distance Thresholding & Morphological Erosion** (variasi iterasi erosi $n_{\text{iter}}$)
-4. **Baseline (B) — Otsu Thresholding + Connected Components** (tanpa watershed)
+Proyek ini membandingkan secara matematis dan empiris metode **Baseline** dengan **3 strategi pembentukan marker** berbasis *Euclidean Distance Transform* (EDT) pada *Marker-Controlled Watershed* (Vincent & Soille, 1991):
+1. **Baseline (B) — Otsu Thresholding + Connected Components** (tanpa watershed).
+2. **M1 — Local Maxima Peak Finding** (parameter radius supresi $r_{\min} \in \{5, 8, 12\}$, default `8`, `threshold_abs=2.0`, `exclude_border=False`).
+3. **M2 — $h$-Maxima Transform** (parameter kedalaman supresi $h \in \{1.0, 3.0, 5.0\}$, default `3.0`, pelabelan 8-konektivitas).
+4. **M3 — Distance Thresholding & Morphological Erosion** (`distance_threshold=10.0` px diikuti $n_{\text{iter}} \in \{3, 6, 10\}$ iterasi erosi, default `6`).
 
-Evaluasi diuji secara komprehensif terhadap variasi kepadatan sel ($C = 1 \dots 100$) dan tingkat defokus optik ($F = 1, 7, 17, 32$).
+Evaluasi dijalankan pada subset terstratifikasi dengan variasi kepadatan sel $C \in \{1, 5, 27, 53, 74, 100\}$ dan tingkat defokus optik $F \in \{1, 7, 17, 32\}$. Seluruh pipeline 100% menggunakan Pengolahan Citra Digital klasik deterministik (**tanpa Deep Learning**).
 
 ---
 
 ## 2. Pembagian Peran & Tanggung Jawab Tim (4 Orang)
 
-Proyek ini mengadopsi arsitektur modular di mana setiap anggota memegang kepemilikan modul kode, skenario eksperimen, dan bagian bab paper IEEE:
-
-| Anggota | Peran & Fokus | Modul Kode (`src/`) | Eksperimen Utama | Bab Paper IEEE |
+| Anggota | Peran & Fokus | Modul Kode (`src/`) | Eksperimen Utama | Rencana Bab Paper IEEE |
 |---|---|---|---|---|
-| **A1** | **Project Lead & Data Engineer** | `dataset.py`, `download_subset.py`, `run_experiments.py` | **Eksperimen 1** (Perbandingan metode global & tabel metrik) | **Bab I** (Pendahuluan) + **Bab IV** (Tabel Komparasi) |
-| **A2** | **Preprocessing & Baseline Engineer** | `preprocessing.py`, `baseline.py` | **Eksperimen 4** (Kualitas segmentasi mask IoU/Dice $F_1$) | **Bab II** (Metodologi: Preprocessing & Baseline) + Abstrak |
-| **A3** | **Marker & Watershed Engineer** | `markers.py` (M1, M2, M3), `watershed.py` | **Eksperimen 2** (Sensitivitas kepadatan sel & tuning parameter) | **Bab II** (Metodologi: Marker Strategies & Watershed) |
+| **A1** | **Project Lead & Data Engineer** | `dataset.py`, `download_subset.py`, `run_experiments.py` | **Eksperimen 1** (Komparasi metode, sweep parameter, benchmark CellProfiler) | **Bab I** (Pendahuluan) + **Bab IV** (Tabel Komparasi) |
+| **A2** | **Preprocessing & Baseline Engineer** | `preprocessing.py`, `baseline.py` | **Eksperimen 4** (Kualitas mask foreground IoU/Dice pada $F_1$) | **Bab II** (Metodologi: Preprocessing & Baseline) + Abstrak |
+| **A3** | **Marker & Watershed Engineer** | `markers.py` (M1, M2, M3), `watershed.py` | **Eksperimen 2** (Sensitivitas kepadatan sel & tuning parameter) | **Bab II** (Metodologi: Strategi Marker & Watershed) |
 | **A4** | **Evaluation & Visualization Engineer** | `metrics.py`, `visualizer.py` | **Eksperimen 3** (Ketahanan terhadap blur & plotting grafik) | **Bab III** (Setup Eksperimen) + **Bab V** (Kesimpulan) |
 
 ---
 
-## 3. Dataset Benchmark: BBBC005
+## 3. Dataset Benchmark: BBBC005 v1
 
-Dataset yang digunakan berasal dari **Broad Bioimage Benchmark Collection (BBBC005 v1)**:
-* Citra mikroskopi sintetis sel mamalia berdimensi $696 \times 520$ piksel (grayscale 8-bit).
-* Kanal yang dianalisis: **`w2` (nuclei stain fluoresensi)** sebagai input utama segmentasi sel.
-* **Protokol Sampling Terstratifikasi:** Untuk efisiensi komputasi CPU dan kepatuhan Git, eksperimen menggunakan **144 citra representatif**:
-  * **Kepadatan Rendah:** $C \in \{1, 6\}$ (kontak sel jarang).
-  * **Kepadatan Sedang:** $C \in \{27, 52\}$ (kontak moderat).
-  * **Kepadatan Tinggi:** $C \in \{74, 100\}$ (kluster rapat).
-  * **Level Blur Fokus:** $F \in \{1, 7, 17, 32\}$.
-  * **Sampel:** 6 replika sampel per strata ($s01 \dots s06$).
-* **Subset Mask Ground-Truth:** 36 citra pada kondisi fokus tajam ($F_1$) untuk evaluasi spasial IoU dan Dice.
+Dataset berasal dari **Broad Bioimage Benchmark Collection (BBBC005 v1)** (Ljosa et al., 2012; simulasi SIMCEP oleh Lehmussola et al., 2007):
+* Citra mikroskopi sintetis berdimensi $520 \times 696$ piksel (tinggi $\times$ lebar, grayscale 8-bit).
+* Kanal utama yang dianalisis: **`w2` (nuclei stain fluoresensi)**.
+* **Protokol Sampling Terstratifikasi (`144` citra uji, `36` tata letak sel unik $\times$ `4` level blur):**
+  * **Kepadatan Rendah:** $C \in \{1, 5\}$ (48 citra).
+  * **Kepadatan Sedang:** $C \in \{27, 53\}$ (48 citra).
+  * **Kepadatan Tinggi:** $C \in \{74, 100\}$ (48 citra).
+  * **Level Blur Fokus:** $F \in \{1, 7, 17, 32\}$ (masing-masing 36 citra).
+  * **Replika:** 6 tata letak sampel per nilai $C$ (`s01`–`s06`), masing-masing dirender pada keempat level blur $F$.
+* **Subset Mask Ground-Truth (`data/masks/`):** `36` file `.TIF` khusus kondisi fokus tajam ($F_1$), berupa **binary foreground/background mask** (`0/255`), bukan *instance mask* per sel.
 
 ---
 
-## 4. Panduan Instalasi & Menjalankan Proyek
+## 4. Panduan Instalasi, Pengujian & Menjalankan Proyek
 
 ### A. Prasyarat Sistem
-* Python 3.10 atau versi lebih baru.
-* Lingkungan komputasi CPU standar (tidak memerlukan GPU).
+* Python 3.10 atau versi lebih baru (diverifikasi pada Python 3.14).
+* CPU standar (tidak memerlukan GPU).
 
 ### B. Setup Virtual Environment
 ```bash
-# 1. Clone repositori
-git clone https://github.com/<username>/PCD_PROJECT.git
+git clone <url-repositori>
 cd PCD_PROJECT
 
-# 2. Buat virtual environment
 python -m venv venv
-
-# 3. Aktifkan environment
 # Windows (PowerShell):
 .\venv\Scripts\Activate.ps1
 # Linux / macOS:
 source venv/bin/activate
 
-# 4. Instal seluruh library dependensi
 pip install -r requirements.txt
 ```
 
-### C. Menyiapkan Subset Data (Tugas A1)
-Ekstrak 144 citra target dari arsip ZIP lokal ke folder `data/`:
+### C. Menyiapkan Subset Data (Ekstraksi Selektif dari Arsip ZIP Lokal)
 ```bash
 python -m src.download_subset
 ```
+*(Mengekstrak 144 citra `w2` dan 36 mask `F1` ke `data/` tanpa mengekstrak seluruh arsip 1,88 GB.)*
 
-### D. Menjalankan Eksperimen End-to-End
+### D. Menjalankan Unit & Regression Tests
+```bash
+python -m unittest discover -s tests -v
+```
+
+### E. Menjalankan Eksperimen End-to-End
 ```bash
 python -m src.run_experiments
 ```
-Output hasil pengukuran akan tersimpan di:
-* `results/metrics.csv` (Tabel kuantitatif MAE, MAPE, RMSE, Pearson $r$, IoU, Dice).
-* `results/figures/` (Grafik perbandingan metode, analisis densitas, degradasi blur, dan visualisasi tahapan).
+Opsi CLI tambahan:
+* `--data-dir <path>` (default: `data`)
+* `--output-dir <path>` (default: `results`)
+* `--metadata-csv <path>` (default: `research/dataset/BBBC005_results_bray.csv`)
+* `--no-sweep` (lewati parameter sensitivity sweep untuk eksekusi cepat)
+
+Luaran eksperimen tersimpan di `results/`:
+* `results/metrics_summary.csv` — Ringkasan metrik global & rata-rata runtime per metode.
+* `results/metrics_detailed.csv` — Hasil lengkap per citra $\times$ metode (576 baris).
+* `results/metrics_spatial_f1.csv` & `results/spatial_summary.csv` — Evaluasi foreground IoU & Dice pada 36 citra $F_1$.
+* `results/parameter_sweep.csv` — Parameter sensitivity sweep (10 konfigurasi).
+* `results/benchmark_comparison.csv` — Perbandingan metode PCD dengan referensi CellProfiler (Bray et al., 2012).
+* `results/figures/` — Grafik & kolase visual (`fig1_method_comparison_bar.png` s.d. `fig5_method_comparison_visual.png`).
 
 ---
 
@@ -93,69 +101,67 @@ Output hasil pengukuran akan tersimpan di:
 
 ```text
 PCD_PROJECT/
-├── README.md                      # Dokumentasi utama proyek
-├── requirements.txt               # Daftar dependensi library Python
-├── .gitignore                     # Aturan filter file besar & lingkungan virtual
-├── IDEA.md                        # Brief otoritatif latar belakang riset
-├── PROJECT_PLAN.md                # Rencana kerja & WBS mingguan
-├── AGENTS.md                      # Instruksi instruksional lingkungan riset
-├── Dokumen_Perencanaan_Proyek_PCD_Cell_Counting.pdf  # Dokumen rencana 23 halaman
+├── README.md                                  # Dokumentasi utama proyek
+├── PROJECT_HANDOFF.md                         # Catatan audit teknis & status lanjutan
+├── requirements.txt                           # Dependensi Python (numpy, opencv, scipy, skimage, matplotlib, pandas)
+├── .gitignore                                 # Aturan ignore file data/zip besar & artefak lokal
 │
-├── research/                      # Dokumen riset & metadata
-│   ├── research_design_cell_counting.md # Spesifikasi detail metodologi
-│   ├── paper rujukan/             # Paper ilmiah rujukan (Vincent 1991, Otsu 1979, dll.)
-│   └── dataset/                   # File CSV metadata BBBC005
-│       └── BBBC005_results_bray.csv
+├── docs/                                      # Dokumen perencanaan, desain & kontrak kuliah
+│   ├── 8. Penjelasan Final Project.pptx       # Kontrak kuliah & ketentuan dosen pengampu
+│   ├── Dokumen_Perencanaan_Proyek_PCD_Cell_Counting.pdf
+│   ├── PROJECT_PLAN.md                        # WBS dan status fase proyek
+│   ├── detail_proyek.md                       # Ringkasan praktis alur & hasil eksperimen
+│   ├── research_design_cell_counting.md       # Spesifikasi desain riset & catatan kalibrasi
+│   └── contoh/                                # 5 artikel rujukan gaya penulisan paper IEEE
 │
-├── src/                           # Kode sumber modular
+├── research/                                  # Arsip dataset & paper rujukan primer
+│   ├── dataset/
+│   │   ├── BBBC005_results_bray.csv           # Benchmark CellProfiler (9.600 baris)
+│   │   ├── BBBC005_v1_ground_truth.zip        # Arsip ground-truth mask F1 (di-ignore git)
+│   │   └── BBBC005_v1_images.zip              # Arsip penuh citra BBBC005 (di-ignore git)
+│   └── paper_rujukan/
+│       ├── 1991_PAMI_VincentSoille_watershed.pdf
+│       ├── Annotated_high-throughput_microscopy_image_sets_fo.pdf
+│       └── otsu1979.pdf
+│
+├── src/                                       # Kode sumber modular
 │   ├── __init__.py
-│   ├── dataset.py                 # [A1] Data loader & stratified sampler
-│   ├── download_subset.py         # [A1] Ekstraktor selektif subset data
-│   ├── preprocessing.py           # [A2] Gaussian smoothing & contrast stretching
-│   ├── baseline.py                # [A2] Otsu thresholding & connected components
-│   ├── markers.py                 # [A3] Strategi marker M1, M2, dan M3
-│   ├── watershed.py               # [A3] Marker-controlled watershed simulation
-│   ├── metrics.py                 # [A4] Kalkulasi MAE, MAPE, RMSE, r, IoU, Dice
-│   ├── visualizer.py              # [A4] Plotting grafik publikasi & kolase
-│   └── run_experiments.py         # [A1] Runner eksperimen end-to-end
+│   ├── dataset.py                             # [A1] Parser BBBC005, filter strata, loader
+│   ├── download_subset.py                     # [A1] Ekstraktor selektif ZIP -> data/
+│   ├── preprocessing.py                       # [A2] Gaussian smoothing & contrast stretching
+│   ├── baseline.py                            # [A2] Otsu thresholding, morfologi, baseline CC
+│   ├── markers.py                             # [A3] EDT & strategi marker M1, M2, M3
+│   ├── watershed.py                           # [A3] Marker-controlled watershed + filter min_area
+│   ├── metrics.py                             # [A4] MAE, MAPE, RMSE, Pearson r, OSR, USR, IoU, Dice
+│   ├── visualizer.py                          # [A4] Grafik perbandingan & kolase visual
+│   └── run_experiments.py                     # [A1] Runner eksperimen batch & sweep
 │
-├── data/                          # Subset citra hasil ekstraksi (di-ignore dari git)
-│   ├── images/                    # 144 file citra TIF w2
-│   └── masks/                     # 36 file ground-truth mask F1
+├── tests/                                     # Pengujian unit & regresi
+│   └── test_pipeline.py
 │
-├── results/                       # Luaran eksperimen kuantitatif (di-track di git)
-│   ├── metrics.csv                # Tabel hasil evaluasi
-│   └── figures/                   # Grafik publikasi PNG (fig1 s.d. fig4)
+├── data/                                      # Subset lokal 144 citra + 36 mask (di-ignore git)
+│   ├── images/
+│   └── masks/
 │
-└── paper/                         # Draf artikel ilmiah IEEE Conference
-    └── ieee_draft.docx
+└── results/                                   # Luaran CSV & figur eksperimen (di-track git)
+    ├── metrics_summary.csv
+    ├── metrics_detailed.csv
+    ├── metrics_spatial_f1.csv
+    ├── spatial_summary.csv
+    ├── parameter_sweep.csv
+    ├── benchmark_comparison.csv
+    └── figures/
 ```
 
----
-
-## 6. Protokol Kolaborasi Git
-
-1. **Strategi Percabangan (*Branching*):**
-   * Branch `main`: Khusus kode stabil yang sudah diverifikasi.
-   * Setiap anggota bekerja pada branch masing-masing:
-     * `feature/dataset` (A1)
-     * `feature/preprocessing` (A2)
-     * `feature/markers` (A3)
-     * `feature/metrics` (A4)
-2. **Konvensi Pesan Commit:**
-   Gunakan format: `[MODUL] Pesan deskripsi perubahan`  
-   Contoh:  
-   * `[dataset] implementasi parser metadata nama file BBBC005`  
-   * `[markers] implementasi h-maxima transform dengan variasi parameter h`  
-   * `[metrics] tambahkan kalkulasi pearson r dan rasio over-segmentasi`
-3. **Penggabungan Kode (*Merge*):**  
-   Penggabungan ke `main` dilakukan melalui *Pull Request* (PR) setelah dilakukan *peer review* silang oleh rekan tim.
+*(Catatan: Direktori `paper/` untuk draf artikel IEEE `.docx` ditunda hingga peninjauan kode & eksperimen final disetujui.)*
 
 ---
 
-## 7. Referensi Kunci
+## 6. Referensi Kunci
 
-1. **L. Vincent & P. Soille (1991).** *Watersheds in digital spaces: an efficient algorithm based on immersion simulations.* IEEE TPAMI, 13(6), 583–598.
-2. **N. Otsu (1979).** *A threshold selection method from gray-level histograms.* IEEE TSMC, 9(1), 62–66.
-3. **V. Ljosa, K. L. Sokolnicki, & A. E. Carpenter (2012).** *Annotated high-throughput microscopy image sets for validation.* Nature Methods, 9(7), 637.
-4. **R. C. Gonzalez & R. E. Woods (2018).** *Digital Image Processing*, 4th Edition, Pearson.
+1. **L. Vincent & P. Soille (1991).** *Watersheds in digital spaces: an efficient algorithm based on immersion simulations.* IEEE TPAMI, 13(6), 583–598. DOI: `10.1109/34.87344`.
+2. **N. Otsu (1979).** *A threshold selection method from gray-level histograms.* IEEE TSMC, 9(1), 62–66. DOI: `10.1109/TSMC.1979.4310076`.
+3. **V. Ljosa, K. L. Sokolnicki, & A. E. Carpenter (2012).** *Annotated high-throughput microscopy image sets for validation.* Nature Methods, 9(7), 637. DOI: `10.1038/nmeth.2083`.
+4. **A. Lehmussola, P. Ruusuvuori, J. Selinummi, H. Huttunen, & O. Yli-Harja (2007).** *Computational framework for simulating fluorescence microscope images with cell populations.* IEEE TMI, 26(7), 1010–1016. DOI: `10.1109/TMI.2007.896925`.
+5. **M.-A. Bray, A. N. Fraser, T. P. Hasaka, & A. E. Carpenter (2012).** *Workflow and metrics for image quality control in large-scale high-content screens.* J. Biomol. Screen., 17(2), 266–274. DOI: `10.1177/1087057111420292`.
+6. **R. C. Gonzalez & R. E. Woods (2018).** *Digital Image Processing*, 4th Edition, Pearson.

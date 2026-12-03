@@ -25,7 +25,7 @@ def contrast_stretching(
     """
     p_low, p_high = np.percentile(img, percentiles)
     if p_high - p_low == 0:
-        return img
+        return img.astype(np.float64, copy=True)
     stretched = np.clip((img - p_low) / (p_high - p_low), 0.0, 1.0)
     return stretched
 

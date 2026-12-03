@@ -22,16 +22,26 @@ def calculate_counting_metrics(
     n = len(y_t)
 
     if n == 0:
-        return {"mae": 0.0, "mape": 0.0, "rmse": 0.0, "r": 0.0}
+        return {
+            "mae": 0.0,
+            "mape": 0.0,
+            "rmse": 0.0,
+            "pearson_r": 0.0,
+            "osr": 0.0,
+            "usr": 0.0,
+        }
 
     # Error absolut & kuadrat
     abs_errors = np.abs(y_t - y_p)
     mae = float(np.mean(abs_errors))
     rmse = float(np.sqrt(np.mean((y_t - y_p) ** 2)))
 
-    # MAPE (hindari pembagian nol)
-    safe_yt = np.where(y_t == 0, 1e-6, y_t)
-    mape = float(np.mean(abs_errors / safe_yt) * 100.0)
+    # MAPE dihitung pada ground truth positif (y_true > 0)
+    positive_mask = y_t > 0
+    if np.any(positive_mask):
+        mape = float(np.mean(abs_errors[positive_mask] / y_t[positive_mask]) * 100.0)
+    else:
+        mape = 0.0
 
     # Pearson correlation r
     if np.all(y_t == y_t[0]) or np.all(y_p == y_p[0]):

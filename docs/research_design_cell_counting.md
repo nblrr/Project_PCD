@@ -1,148 +1,152 @@
 # Desain Riset & Metodologi Teknis: Penghitungan Sel via Marker-Controlled Watershed pada BBBC005
 
-**Dokumen:** Spesifikasi Riset & Desain Eksperimen (Phase 03)  
+**Dokumen:** Spesifikasi Riset & Desain Eksperimen (Direvisi Mengikuti Kalibrasi BBBC005 Aktual & Audit Implementasi)  
 **Topik:** Analisis Pengaruh Strategi Pembentukan Marker terhadap Akurasi Marker-Controlled Watershed untuk Penghitungan Sel pada Citra Mikroskopis BBBC005  
-**Institusi:** Program Studi Informatika, Universitas Sebelas Maret (UNS)  
+**Institusi:** Program Studi Informatika, Universitas Sebelas Maret (UNS)
 
 ---
 
 ## 1. Pendahuluan & Landasan Teoretis
 
 ### 1.1 Masalah Pemisahan Sel Berimpitan (*Touching Cells*)
-Pada citra mikroskopi fluoresensi, sel-sel biologis kerap tumbuh dalam kluster atau berdekatan sehingga batas antar-sel saling menempel (*touching* atau *partially overlapping*). Segmentasi berbasis ambang biner global (*global thresholding*, misal Otsu) akan mengenali kluster sel tersebut sebagai satu komponen terhubung (*single connected component*). Akibatnya, penghitungan jumlah sel menghasilkan galat negatif yang signifikan (*severe under-counting*).
+Pada citra mikroskopi fluoresensi, sel-sel biologis kerap tumbuh dalam kluster atau berdekatan sehingga batas antarsel saling menempel (*touching* atau *partially overlapping*). Segmentasi berbasis ambang biner global (*global thresholding*, misal Otsu) akan mengenali kluster sel tersebut sebagai satu komponen terhubung (*single connected component*). Akibatnya, penghitungan jumlah sel menghasilkan galat negatif yang signifikan (*severe under-counting*).
 
 ### 1.2 Formulasi Matematis Algoritma
 
-#### A. Otsu Global Thresholding
-Memisahkan intensitas piksel citra $I(x, y) \in [0, L-1]$ menjadi dua kelas (latar belakang $C_0$ dengan ambang $[0, t]$ dan latar depan $C_1$ dengan ambang $[t+1, L-1]$) dengan memaksimalkan variansi antarkelas:
+#### A. Pra-pemrosesan Citra
+Citra 8-bit grayscale $I_{\text{uint8}} \in [0, 255]$ dikonversi ke skala ternormalisasi $I \in [0, 1]$ (`float64`), lalu dihaluskan dengan filter Gaussian 2D ($\sigma = 1{,}0$):
+$$G(x, y) = \frac{1}{2\pi\sigma^2} \exp\left(-\frac{x^2 + y^2}{2\sigma^2}\right)$$
+*Contrast stretching* berbasis persentil (2%–98%) tersedia sebagai opsi modul (`apply_stretching=False` secara default agar distribusi intensitas asli tetap terjaga sebelum ambang Otsu).
+
+#### B. Otsu Global Thresholding (1979)
+Memisahkan intensitas piksel citra menjadi dua kelas (latar belakang $C_0$ dengan ambang $\le t$ dan latar depan $C_1$ dengan ambang $> t$) dengan memaksimalkan variansi antarkelas:
 $$\sigma_B^2(t) = \omega_0(t) \omega_1(t) [\mu_0(t) - \mu_1(t)]^2$$
-di mana $\omega_0, \omega_1$ adalah probabilitas kemunculan kelas, dan $\mu_0, \mu_1$ adalah rata-rata intensitas masing-masing kelas. Nilai ambang optimal $t^*$ adalah:
-$$t^* = \arg\max_{0 \le t < L} \sigma_B^2(t)$$
+Nilai ambang optimal $t^*$ adalah $t^* = \arg\max_t \sigma_B^2(t)$, menghasilkan mask biner $B(x, y) = \mathbb{I}[I_{\text{prep}}(x, y) > t^*]$.
 
-#### B. Operasi Morfologi Pembersihan
-Binary mask awal $B(x, y)$ dibersihkan menggunakan kombinasi operasi morfologi:
-- **Opening:** $B \circ K = (B \ominus K) \oplus K$ (menghapus bintik derau kecil).
-- **Closing:** $B \bullet K = (B \oplus K) \ominus K$ (menutup lubang kecil intra-seluler).
-dengan elemen penstruktur $K$ berbentuk piringan (*disk-shaped structuring element*) berukuran kecil ($r = 2$ atau $3$ piksel).
+#### C. Operasi Morfologi Pembersihan
+Mask biner awal $B(x, y)$ dibersihkan secara deterministik dengan urutan:
+1. **Opening:** $B \circ K = (B \ominus K) \oplus K$ dengan elemen penstruktur piringan (*disk*) berjari-jari $r_{\text{open}} = 2$ piksel untuk menghapus bintik derau latar.
+2. **Closing (opsional):** $B \bullet K = (B \oplus K) \ominus K$ (default `closing_radius = 0`, karena *closing* berisiko menjembatani celah sempit antarsel yang berdekatan).
+3. **Binary Hole Filling:** Menutup lubang intra-seluler.
+4. **Area Filtering:** Menghapus komponen terhubung berluas $< 15$ piksel.
 
-#### C. Transformasi Jarak Euclidean (*Euclidean Distance Transform* / EDT)
+#### D. Transformasi Jarak Euclidean (*Euclidean Distance Transform* / EDT)
 Untuk setiap piksel latar depan $p = (x, y) \in \text{Foreground}$, jarak Euclidean minimum ke piksel latar belakang terdekat $q = (u, v) \in \text{Background}$ dihitung sebagai:
 $$D(p) = \min_{q \in \text{Background}} \sqrt{(x - u)^2 + (y - v)^2}$$
-Peta jarak $D$ memiliki nilai puncak lokal (*local maxima*) tepat di sekitar pusat geometris masing-masing sel, bahkan ketika batas luar kedua sel saling bersentuhan.
 
-#### D. Tiga Strategi Pembentukan Marker
-1. **Strategi A — Local Maxima Peak Finding:**
-   Mendeteksi titik puncak lokal pada peta jarak $D(p)$ dengan jarak minimum antarpuncak $\delta_{\min}$:
-   $$M_A = \{ p \mid D(p) = \max_{q \in \mathcal{N}_{\delta}(p)} D(q) \text{ dan } D(p) > T_{\text{dist}} \}$$
-2. **Strategi B — $h$-Maxima Transform (Peak Suppression):**
-   Menerapkan rekonstruksi morfologi geodesik untuk memangkas puncak-puncak kecil yang tingginya kurang dari $h$:
-   $$\text{HMAX}_h(D) = \mathcal{R}_D(D - h)$$
-   Marker diperoleh dari puncak regional dari $\text{HMAX}_h(D)$. Strategi ini sangat efektif mencegah over-segmentasi pada sel yang memiliki tekstur permukaan tidak rata.
-3. **Strategi C — Distance Thresholding & Morphological Erosion:**
-   Membuat ambang batas adaptif pada peta jarak:
-   $$B_{\text{core}} = \{ p \mid D(p) \ge \alpha \cdot \max(D) \}$$
-   diikuti oleh erosi morfologi ringan untuk memisahkan jembatan tipis antarsel, kemudian melakukan *connected component labeling* sebagai marker.
+#### E. Tiga Strategi Pembentukan Marker
+Seluruh strategi menggunakan citra, mask bersih, dan peta jarak $D$ yang identik, serta menjamin setiap komponen terhubung foreground memiliki minimal satu marker pada titik maksimum $D$ komponennya (`_ensure_component_markers`) agar sel terisolasi atau sel kecil tidak terhapus saat watershed:
 
-#### E. Marker-Controlled Watershed (Immersion Simulation)
-Fungsi topografi dibentuk dari inversi peta jarak:
-$$g(p) = \max(D) - D(p)$$
-atau kombinasi gradien morfologi. Marker regional yang dihasilkan diberi label unik $1, 2, \dots, M$. Proses perendaman air (*immersion*) dimulai dari lokasi marker dan menyebar menaiki permukaan topografi $g(p)$. Garis pertemuan antarcekungan air (*watershed lines*) ditetapkan sebagai batas pemisah sel.
+1. **Strategi M1 — Local Maxima Peak Finding:**
+   Mendeteksi puncak lokal pada peta jarak $D(p)$ dengan jarak supresi minimum antarpuncak $r_{\min} \in \{5, 8, 12\}$ (default `8`), ambang jarak absolut $T_{\text{dist}} = 2{,}0$ piksel, dan `exclude_border=False`:
+   $$M_1 = \left\{ p \mid D(p) = \max_{q \in \mathcal{N}_{r_{\min}}(p)} D(q) \text{ dan } D(p) \ge T_{\text{dist}} \right\}$$
+   *(Catatan kalibrasi: ambang absolut menggantikan ambang relatif global agar kluster padat dengan $\max(D)$ besar tidak menghapus sel terisolasi kecil di bagian lain citra.)*
 
----
+2. **Strategi M2 — $h$-Maxima Transform (Peak Suppression):**
+   Memanfaatkan rekonstruksi dilasi geodesik $\mathcal{R}_D^\delta(D - h)$ (Vincent, 1993) untuk mengekstrak *h-dome* dan menekan puncak dengan ketinggian relatif $< h$, dengan $h \in \{1{,}0;\ 3{,}0;\ 5{,}0\}$ (default `3.0`):
+   $$\text{HMAX}_h(D) = \text{RegionalMaxima}\big(D - \mathcal{R}_D^\delta(D - h)\big)$$
+   Pelabelan marker memakai **8-konektivitas** agar plateau diagonal tetap menjadi satu marker tunggal, disertai *fallback* komponen untuk sel kecil dengan $\max D \le h$.
 
-## 2. Dataset Benchmark: BBBC005
+3. **Strategi M3 — Distance Thresholding & Morphological Erosion:**
+   Mengekstrak inti sel pada peta jarak dengan ambang piksel tetap $D_{\text{thresh}} = 10{,}0$ px agar sel di pinggir kluster padat tidak terhapus oleh maksimum global kluster lain, diikuti erosi morfologi biner $n_{\text{iter}} \in \{3, 6, 10\}$ kali (default `6`) dan pelabelan 8-konektivitas:
+   $$B_{\text{core}} = \{ p \in \text{Foreground} \mid D(p) \ge D_{\text{thresh}} \}, \quad M_3 = \text{Label}\big(B_{\text{core}} \ominus^n K\big)$$
 
-### 2.1 Spesifikasi Citra
-- **Sumber:** Broad Bioimage Benchmark Collection (BBBC005 v1).
-- **Jenis Citra:** Citra mikroskopi fluoresensi sel mamalia sintetis (simulasi).
-- **Dimensi:** $520 \times 696$ piksel, grayscale 8-bit.
-- **Variasi Eksperimental:**
-  - Jumlah sel (*cell count*): 1 hingga 100 sel per frame citra.
-  - Tingkat kekaburan fokus (*defocus blur*): $F \in \{1, 2, 4, 8, 16, 32, 48, 64\}$ piksel lebar fungsi sebaran titik (*point spread function* / PSF).
-- **Format Penamaan File:**
-  Contoh: `SIMCEPImages_A01_w1_C25_F1_s01_w1.TIF`
-  - `C25`: Ground-truth cell count = 25 sel.
-  - `F1`: Tingkat blur fokus optik = 1 (fokus tajam).
-
-### 2.2 Desain Protokol Stratified Sampling
-Untuk menghindari pengunduhan dataset secara masif dan menjaga efisiensi eksperimen di komputer mahasiswa, dirancang subset pengujian terstratifikasi (*stratified representative test suite*) sebanyak 60 citra:
-1. **Berdasarkan Kepadatan Sel:**
-   - Densitas Rendah: $C \in \{5, 10, 15, 20\}$ (kontak antarsel minimal).
-   - Densitas Sedang: $C \in \{30, 40, 50\}$ (kontak antarsel moderat).
-   - Densitas Tinggi: $C \in \{65, 80, 100\}$ (kluster sel rapat dan saling tumpang-tindih).
-2. **Berdasarkan Variasi Defokus Optik:**
-   - $F_1$: Citra tajam (kontrol ideal).
-   - $F_8$: Blur ringan.
-   - $F_{16}$: Blur sedang.
-   - $F_{32}$: Blur berat.
-3. **Subset Evaluasi Segmentasi Spasial (Ground Truth Masks):**
-   - Menggunakan 20 citra pada fokus tajam ($F_1$) yang dilengkapi file mask biner ground truth resmi dari BBBC005.
+#### F. Marker-Controlled Watershed & Pasca-pemrosesan
+Fungsi topografi dibentuk dari inversi peta jarak $g(p) = -D(p)$ dan dibatasi hanya di dalam `cleaned_mask` (`skimage.segmentation.watershed`). Fragmen pasca-watershed dengan luas $< 15$ piksel dihapus (`min_area = 15`) sebelum menghitung jumlah label unik non-nol sebagai prediksi jumlah sel.
 
 ---
 
-## 3. Desain Arsitektur Perangkat Lunak (`src/`)
+## 2. Dataset Benchmark: BBBC005 v1
 
-Struktur kode dirancang modular dan berbasis pustaka standar saintifik Python:
+### 2.1 Spesifikasi Arsip Resmi
+- **Sumber:** Broad Bioimage Benchmark Collection — **BBBC005 v1** (Ljosa et al., 2012; simulator SIMCEP oleh Lehmussola et al., 2007).
+- **Dimensi & Tipe:** $520 \times 696$ piksel (tinggi $\times$ lebar), grayscale 8-bit (`uint8`).
+- **Variasi Aktual pada Arsip (`BBBC005_v1_images.zip`, 19.200 citra):**
+  - 24 nilai diskrit jumlah sel $C \in \{1, 5, 10, 14, 18, 23, 27, 31, 35, 40, 44, 48, 53, 57, 61, 66, 70, 74, 78, 83, 87, 91, 96, 100\}$.
+  - 16 nilai diskrit tingkat kekaburan (*defocus blur*): $F \in \{1, 4, 7, 10, 14, 17, 20, 23, 26, 29, 32, 35, 39, 42, 45, 48\}$.
+  - 2 kanal: `w1` (*cell body*) dan `w2` (*nuclei stain*, kanal utama proyek ini).
+  - *(Catatan revisi dari draf Fase 03 awal: nilai $F_8$ dan $F_{16}$ tidak tersedia pada arsip resmi BBBC005, sehingga protokol dikalibrasi menjadi $F_7$ dan $F_{17}$.)*
+- **Format Penamaan File Aktual:**
+  Contoh: `SIMCEPImages_A07_C27_F1_s01_w2.TIF` (`C27`: ground-truth 27 sel, `F1`: blur fokus 1, `s01`: sampel ke-1, `w2`: kanal inti sel).
 
-```
+### 2.2 Protokol Stratified Sampling Aktual (`data/`, 144 Citra)
+Untuk efisiensi eksekusi deterministik pada CPU tanpa mengunduh/memproses seluruh 1,88 GB:
+1. **Strata Kepadatan Sel ($C$):**
+   - Rendah: $C \in \{1, 5\}$ (48 citra)
+   - Sedang: $C \in \{27, 53\}$ (48 citra)
+   - Tinggi: $C \in \{74, 100\}$ (48 citra)
+2. **Variasi Defokus Optik ($F$):** $F \in \{1, 7, 17, 32\}$ (masing-masing 36 citra).
+3. **Replika Sampel:** `s01`–`s06` per kombinasi $(C, F)$.
+   - **Catatan Desain Statistik Penting:** Berdasarkan korelasi piksel lintas $F$ ($r \ge 0{,}9347$), keempat level blur pada $(C, s)$ yang sama merupakan rendering kabur dari **tata letak sel sintetis yang sama**. Dengan demikian, 144 citra uji merepresentasikan **36 tata letak sel unik $\times$ 4 kondisi pengaburan berpasangan (*repeated measures*)**.
+4. **Subset Ground-Truth Mask (`data/masks/`):** 36 file mask khusus kondisi fokus tajam ($F_1$), berupa **binary foreground/background mask** (`0/255`), bukan *instance mask* per sel individu.
+
+---
+
+## 3. Arsitektur Perangkat Lunak Aktual (`src/` & `tests/`)
+
+```text
 PCD_PROJECT/
 ├── IDEA.md
-├── PROJECT_PLAN.md
-├── AGENTS.md
+├── AGENTS.MD
+├── README.md
+├── PROJECT_HANDOFF.md
+├── requirements.txt
+├── docs/
+│   ├── 8. Penjelasan Final Project.pptx
+│   ├── Dokumen_Perencanaan_Proyek_PCD_Cell_Counting.pdf
+│   ├── PROJECT_PLAN.md
+│   ├── detail_proyek.md
+│   ├── research_design_cell_counting.md
+│   └── contoh/
 ├── research/
-│   ├── 01_project_ideas.md
-│   ├── 02_literature_review.md
-│   ├── 03_dataset_catalog.md
-│   ├── 04_idea_comparison.md
-│   ├── 05_recommendations.md
-│   └── 06_research_design_cell_counting.md
+│   ├── dataset/
+│   │   └── BBBC005_results_bray.csv
+│   └── paper_rujukan/
 ├── data/
-│   ├── images/              # Citra BBBC005 terstratifikasi
-│   └── masks/               # Ground truth masks F1
+│   ├── images/              # 144 citra w2 terstratifikasi
+│   └── masks/               # 36 binary foreground masks F1
 ├── src/
 │   ├── __init__.py
-│   ├── dataset.py           # Loader, regex parser metadata, automated sampler
-│   ├── preprocessing.py     # Gaussian filter, Otsu thresholding, morfologi
-│   ├── baseline.py          # Otsu + Connected Components (tanpa watershed)
-│   ├── markers.py           # EDT, Strategi A (Local Maxima), B (h-maxima), C (Thresholded)
-│   ├── watershed.py         # Inverted distance topography & Marker-Controlled Watershed
-│   ├── postprocessing.py    # Filter ukuran area minimum sel & border clearing
-│   ├── metrics.py           # MAE, MAPE, RMSE, Pearson r, IoU, Dice, Over/Under rates
-│   └── visualizer.py        # Plot komparasi multi-panel (Citra, Mask, Markers, Watershed, GT)
-├── run_experiments.py       # Skrip eksekusi eksperimen otomatis & export CSV
-└── requirements.txt         # numpy, opencv-python, scipy, scikit-image, matplotlib, pandas
+│   ├── dataset.py           # Parser BBBC005, filter strata, ekstraktor ZIP, loader
+│   ├── download_subset.py   # Ekstraktor selektif subset ke data/
+│   ├── preprocessing.py     # Gaussian filter & percentile contrast stretching
+│   ├── baseline.py          # Otsu thresholding, morfologi cleanup, baseline CC
+│   ├── markers.py           # EDT, M1 (Local Maxima), M2 (h-Maxima), M3 (Dist + Erosi)
+│   ├── watershed.py         # Inverted EDT watershed & filter area min_area
+│   ├── metrics.py           # MAE, MAPE, RMSE, Pearson r, OSR/USR neto, IoU, Dice
+│   ├── visualizer.py        # Plot perbandingan, densitas, blur, tahapan & kolase
+│   └── run_experiments.py   # Runner eksperimen batch, parameter sweep & benchmark
+├── tests/
+│   └── test_pipeline.py     # 12 unit & regression tests
+└── results/                 # CSV kuantitatif & figur PNG
 ```
 
 ---
 
 ## 4. Matriks Eksperimen & Metrik Evaluasi
 
-### 4.1 Matriks Metode yang Diuji
+### 4.1 Matriks Metode & Parameter Sweep
 1. **Metode 0 (Baseline):** Otsu Thresholding $\rightarrow$ Morfologi $\rightarrow$ Connected Components Labeling.
-2. **Metode 1 (MCW - Strategi A):** Otsu $\rightarrow$ EDT $\rightarrow$ Local Maxima Peaks $\rightarrow$ Watershed.
-3. **Metode 2 (MCW - Strategi B):** Otsu $\rightarrow$ EDT $\rightarrow$ $h$-Maxima Transform $\rightarrow$ Watershed.
-4. **Metode 3 (MCW - Strategi C):** Otsu $\rightarrow$ EDT $\rightarrow$ Thresholded Core Erosi $\rightarrow$ Watershed.
+2. **Metode 1 (MCW - M1):** Otsu $\rightarrow$ EDT $\rightarrow$ Local Maxima (`r_min` $\in \{5, 8, 12\}$) $\rightarrow$ Watershed.
+3. **Metode 2 (MCW - M2):** Otsu $\rightarrow$ EDT $\rightarrow$ $h$-Maxima (`h` $\in \{1{,}0;\ 3{,}0;\ 5{,}0\}$) $\rightarrow$ Watershed.
+4. **Metode 3 (MCW - M3):** Otsu $\rightarrow$ EDT $\rightarrow$ Distance Threshold (`10.0` px) + Erosi (`n_iter` $\in \{3, 6, 10\}$) $\rightarrow$ Watershed.
+5. **Pembanding Eksternal:** Hasil CellProfiler (Bray et al., 2012) dari `BBBC005_results_bray.csv` pada 144 citra yang sama.
 
-### 4.2 Formula Metrik Kuantitatif
-- **Mean Absolute Error (MAE):**
-  $$\text{MAE} = \frac{1}{N} \sum_{i=1}^N |y_i - \hat{y}_i|$$
-- **Mean Absolute Percentage Error (MAPE):**
-  $$\text{MAPE} = \frac{100\%}{N} \sum_{i=1}^N \frac{|y_i - \hat{y}_i|}{y_i}$$
-- **Root Mean Squared Error (RMSE):**
-  $$\text{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^N (y_i - \hat{y}_i)^2}$$
-- **Koefisien Korelasi Pearson ($r$):**
-  $$r = \frac{\sum (y_i - \bar{y})(\hat{y}_i - \bar{\hat{y}})}{\sqrt{\sum(y_i - \bar{y})^2 \sum(\hat{y}_i - \bar{\hat{y}})^2}}$$
-- **Intersection over Union (IoU) & Dice Coefficient (untuk subset mask $F_1$):**
+### 4.2 Formula Metrik & Batasan Evaluasi
+- **MAE, MAPE ($y_i > 0$), RMSE, Pearson $r$** dihitung dari jumlah sel terprediksi $\hat{y}_i$ vs ground truth $y_i$.
+- **Rasio Galat Hitung Neto per Citra (OSR & USR):**
+  $$\text{OSR} = \frac{\sum_{i=1}^N \max(0, \hat{y}_i - y_i)}{\sum_{i=1}^N y_i}, \quad \text{USR} = \frac{\sum_{i=1}^N \max(0, y_i - \hat{y}_i)}{\sum_{i=1}^N y_i}$$
+- **IoU & Dice pada Subset Mask $F_1$:**
   $$\text{IoU} = \frac{|S_{\text{pred}} \cap S_{\text{gt}}|}{|S_{\text{pred}} \cup S_{\text{gt}}|}, \quad \text{Dice} = \frac{2 |S_{\text{pred}} \cap S_{\text{gt}}|}{|S_{\text{pred}}| + |S_{\text{gt}}|}$$
-- **Kuantifikasi Over-segmentation vs Under-segmentation:**
-  $$\text{Under-counting Rate} = \frac{\sum_{y_i > \hat{y}_i} (y_i - \hat{y}_i)}{\sum y_i}, \quad \text{Over-counting Rate} = \frac{\sum_{\hat{y}_i > y_i} (\hat{y}_i - y_i)}{\sum y_i}$$
 
 ---
 
-## 5. Rencana Pembahasan & Reviewer Anticipation
+## 5. Batasan Penelitian & Antisipasi Pertanyaan Reviewer
 
-| Potensi Pertanyaan Dosen / Reviewer | Jawaban Ilmiah & Bukti yang Disiapkan |
+| Aspek / Pertanyaan Reviewer | Penjelasan & Bukti Empiris |
 |---|---|
-| *Mengapa tidak memakai U-Net atau Cellpose yang lebih modern?* | Proyek ini menguji batas kemampuan metode deterministik klasik sesuai silabus PCD. Metode klasik memiliki keunggulan transparansi matematis penuh, nol kebutuhan data training, bebas risiko overfitting, serta komputasi instan di perangkat tanpa GPU. |
-| *Apakah metode ini bekerja pada sel nyata dengan bentuk ireguler?* | BBBC005 menyajikan variasi sintetis terkontrol. Sebagai batasan penelitian (*limitation*), kami mendokumentasikan bahwa transformasi jarak Euclidean mengasumsikan objek sel mendekati bentuk cembung (*convex-like*). Untuk sel amorf/ireguler, diperlukan pengembangan marker berbasis gradien atau morfologi tingkat lanjut. |
-| *Mengapa performa drop pada blur F32?* | Pada defokus ekstrem ($F_{32}$), fungsi sebaran titik optik mengaburkan gradien batas antar-sel sehingga puncak peta jarak saling melebur secara fisik. Hal ini dibuktikan sebagai limitasi fisik optik, bukan semata kegagalan algoritma. |
+| *Mengapa tidak memakai U-Net atau Cellpose?* | Proyek menguji batas metode deterministik klasik sesuai kontrak kuliah PCD. Metode klasik transparan secara matematis, tidak memerlukan data latih, dan berjalan cepat di CPU (`~33–183 ms/citra`). |
+| *Apakah IoU/Dice membuktikan pemisahan sel individual?* | **Tidak.** Mask resmi BBBC005 hanya berupa *foreground/background mask* biner. Oleh karena itu, IoU/Dice mengukur fidelitas segmentasi foreground Otsu (`0,9661` / `0,9827` pada keempat metode), bukan ketepatan batas antarsel. |
+| *Apakah jumlah prediksi tepat berarti nol kesalahan pemisahan?* | **Tidak selalu.** Pada kepadatan sedang–tinggi ($C \ge 27$), dapat terjadi *compensating errors* (misal pada `A07_C27_F1_s01`, satu pasangan sel menyatu `[-1]` terkompensasi oleh satu pecahan sel `[+1]`, menghasilkan prediksi total tepat `27`). |
+| *Mengapa performa turun drastis pada $C \in \{74, 100\}$?* | Pada kepadatan tinggi, mask foreground Otsu menyatu hingga $>66\%$ luas citra menjadi beberapa gumpalan raksasa sehingga peta jarak biner (EDT) kehilangan lekukan batas internal (*binary EDT plateau collapse*). |
+| *Mengapa performa turun pada blur $F_{32}$?* | Defokus berat memperlebar profil intensitas dan mengaburkan gradien tepi sel, menyebabkan mask Otsu melebar/melebur dan meratakan puncak EDT. |

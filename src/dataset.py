@@ -94,13 +94,16 @@ def extract_subset_from_zip(
     extracted_count = 0
 
     with zipfile.ZipFile(zip_path, "r") as z:
+        seen_filenames = set()
         for zip_info in z.infolist():
+            if zip_info.is_dir():
+                continue
             filename = Path(zip_info.filename).name
-            if filename in target_set:
-                source = z.open(zip_info)
+            if filename in target_set and filename not in seen_filenames:
                 target_file = output_dir / filename
-                with open(target_file, "wb") as f_out:
+                with z.open(zip_info) as source, open(target_file, "wb") as f_out:
                     f_out.write(source.read())
+                seen_filenames.add(filename)
                 extracted_count += 1
 
     return extracted_count

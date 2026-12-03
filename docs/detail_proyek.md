@@ -1,6 +1,6 @@
 # Catatan Detail Proyek: Penghitungan Sel Otomatis (Cell Counting)
 
-Dokumen ini menjelaskan secara ringkas dan praktis: apa yang sebenarnya dikerjakan di proyek ini, bagaimana alur metodenya, hasil eksperimen nyata yang didapat, serta format luaran akhir yang harus dikumpulkan.
+Dokumen ini menjelaskan secara ringkas dan praktis apa yang dikerjakan di proyek ini, alur metode aktual pada `src/`, hasil eksperimen terbaru pada `results/`, serta luaran akhir proyek.
 
 ---
 
@@ -8,137 +8,108 @@ Dokumen ini menjelaskan secara ringkas dan praktis: apa yang sebenarnya dikerjak
 
 ### Masalah Nyata di Lapangan
 Di laboratorium biologi, peneliti sering memotret sel menggunakan mikroskop fluoresensi untuk menghitung populasi sel. Masalahnya:
-1. **Menghitung manual itu lama dan bikin mata lelah** kalau sampelnya ada ratusan atau ribuan.
-2. **Sel mikroskop sering nempel atau tumpuk-menumpuk (*touching/overlapping cells*)**. Kalau cuma pakai teknik ambang biner biasa (Otsu), dua atau tiga sel yang nempel bakal dianggap sebagai **satu sel besar**. Akibatnya jumlah sel terhitung jauh lebih sedikit dari aslinya (*under-counting*).
-3. **Fokus mikroskop kadang meleset (blur/defokus)**, membuat batas pinggir antar sel jadi kabur dan makin menyatu.
+1. **Menghitung manual itu lama dan melelahkan** jika sampel berjumlah ratusan hingga ribuan citra.
+2. **Sel mikroskop sering menempel atau bertumpuk (*touching/overlapping cells*).** Jika hanya memakai ambang biner global (Otsu), beberapa sel yang menempel terbaca sebagai **satu komponen besar**, menyebabkan *under-counting* berat.
+3. **Fokus mikroskop bisa meleset (blur/defokus)** sehingga batas antarsel menjadi kabur dan makin menyatu.
 
 ### Yang Kita Kerjakan
 Kita membangun sistem berbasis **Pengolahan Citra Digital (PCD) Klasik** untuk:
-1. Mendeteksi sel dari citra mikroskop sintetis benchmark (**BBBC005**).
-2. Memisahkan sel-sel yang saling menempel menggunakan algoritma **Marker-Controlled Watershed**.
-3. Menguji dan membandingkan **3 strategi pembuatan marker** (titik awal penanda sel) untuk mencari tahu strategi mana yang paling akurat dan paling tahan saat citra blur atau selnya sangat padat.
+1. Mendeteksi sel dari citra mikroskop fluoresensi sintetis benchmark **BBBC005 v1** (kanal `w2`).
+2. Memisahkan sel-sel yang saling menempel menggunakan **Marker-Controlled Watershed**.
+3. Membandingkan **3 strategi pembuatan marker** (M1, M2, M3) terhadap **Baseline (Otsu + CC)** di berbagai kepadatan sel, level blur, dan variasi parameter.
 
-> **Catatan Aturan Dosen:**  
-> Proyek ini **sama sekali tidak memakai Deep Learning** (tanpa YOLO, U-Net, atau CNN). Dosen mewajibkan metode matematika PCD klasik yang deterministik, ringan di CPU biasa, dan prosesnya bisa dijelaskan langkah demi langkah (*interpretable*).
+> **Catatan Aturan Dosen (`docs/8. Penjelasan Final Project.pptx`):**  
+> Proyek ini **tidak memakai Deep Learning maupun transfer learning** (tanpa YOLO, U-Net, CNN, VGG, ResNet, atau MobileNet). Seluruh pipeline memakai metode matematika PCD klasik yang deterministik, ringan di CPU biasa, dan dapat dijelaskan langkah demi langkah.
 
 ---
 
-## 2. Alur Metode: Dari Gambar Masuk Sampai Keluar Angka
+## 2. Alur Metode Aktual (`src/`): Dari Gambar Masuk Sampai Keluar Angka
 
-Pipeline pemrosesan citra dirancang modular dalam 6 tahapan utama:
-
-```
-[Citra Fluoresensi Asli (w2)]
+```text
+[Citra Fluoresensi Asli w2 (520 x 696, uint8 -> float64)]
               │
               ▼
-   1. Preprocessing (Gaussian Filter + Contrast Stretching)
+   1. Preprocessing (`src/preprocessing.py`: Gaussian Filter sigma=1.0; stretching opsional False)
               │
               ▼
-   2. Segmentasi Biner (Otsu Thresholding + Morfologi Closing)
+   2. Segmentasi Biner (`src/baseline.py`: Otsu + Opening disk(2) + Hole Filling + Area Filter >= 15 px)
               │
               ▼
-   3. Peta Jarak (Euclidean Distance Transform / EDT)
+   3. Peta Jarak (`src/markers.py`: Euclidean Distance Transform / EDT)
               │
               ▼
-   4. Ekstraksi Marker (Uji Coba 3 Strategi: M1, M2, M3)
+   4. Ekstraksi Marker (`src/markers.py`: M1 / M2 / M3 + fallback >= 1 marker per komponen)
               │
               ▼
-   5. Pemisahan Sel (Marker-Controlled Watershed)
+   5. Pemisahan Sel (`src/watershed.py`: Marker-Controlled Watershed pada -EDT + filter pasca-watershed >= 15 px)
               │
               ▼
-   6. Evaluasi & Metrik (Hitung Jumlah Objek vs Ground Truth)
+   6. Evaluasi & Visualisasi (`src/metrics.py`, `src/visualizer.py`, `src/run_experiments.py`)
 ```
 
 ### Langkah demi Langkahnya:
-
-1. **Preprocessing (Pembersihan Awal):**
-   * Citra input berupa kanal fluoresensi inti sel (`w2`, grayscale 8-bit).
-   * Diberi filter **Gaussian ($\sigma = 1.5$)** untuk meredam bintik-bintik noise sensor mikroskop.
-   * Dilakukan penyesuaian kontras (*min-max stretching*) agar perbedaan antara inti sel yang terang dan background yang gelap semakin tegas.
-
-2. **Binerisasi (Memisahkan Sel dari Background):**
-   * Menggunakan **Otsu Thresholding** untuk menentukan nilai ambang batas optimal secara otomatis berdasarkan variansi antar-kelas.
-   * Diterapkan operasi morfologi **Closing** (elemen struktur disk kecil) untuk menutup lubang kecil di dalam badan sel dan meratakan tepian. Hasilnya adalah *binary mask* (sel = putih, background = hitam).
-
-3. **Euclidean Distance Transform (EDT):**
-   * Mask biner tadi diubah menjadi peta jarak Euclidean.
-   * Logikanya: piksel yang berada persis di tengah-tengah sel akan punya jarak paling jauh ke background (nilainya tinggi / puncak bukit), sedangkan piksel di pinggir nilainya kecil (lembah).
-   * Peta jarak inilah yang menjadi dasar untuk menentukan titik pusat masing-masing sel.
-
-4. **Ekstraksi Marker (3 Strategi yang Ditandingkan):**
-   * **Baseline (Pembanding):** Mask biner Otsu langsung dihitung menggunakan *Connected Components*. Tidak ada usaha memisahkan sel yang nempel.
-   * **Strategi M1 — Local Maxima Peak Finding:** Mencari titik-titik puncak lokal tertinggi pada peta EDT dengan syarat jarak minimum antar puncak ($r_{\min} = 7$ piksel).
-   * **Strategi M2 — $h$-Maxima Transform:** Mencari puncak topografi tetapi menekan puncak-puncak kecil yang ketinggiannya kurang dari nilai ambang $h$. Tujuannya agar riak noise kecil di satu sel tidak dianggap dua sel terpisah.
-   * **Strategi M3 — Distance Thresholding & Erosi:** Memotong peta jarak pada persentase tertentu dari nilai maksimum (misal 30%), lalu dierosi beberapa iterasi sampai menyusut menjadi inti kecil di tengah sel.
-
-5. **Marker-Controlled Watershed:**
-   * Peta EDT dibalik nilainya (dikalikan $-1$) sehingga pusat sel berubah menjadi cekungan air paling dalam.
-   * Marker hasil langkah ke-4 ditaruh di dasar cekungan sebagai sumber mata air berlabel.
-   * Simulasi luapan air dijalankan (algoritma Vincent & Soille 1991). Saat genangan air dari dua sel yang bersebelahan bertemu di lekukan cekungan, sistem membangun batas pemisah (*watershed ridge lines*).
-   * Dengan cara ini, sel yang tadinya menyatu berhasil dibelah tepat di lekukan pertemuannya.
-
-6. **Postprocessing & Penghitungan:**
-   * Objek-objek yang ukurannya terlalu kecil (luas < 15 piksel) dibuang karena merupakan artefak atau sisa noise.
-   * Jumlah sel akhir dihitung dari total region berlabel unik yang tersisa.
+1. **Preprocessing:** Citra kanal `w2` (`uint8`) dikonversi ke `float64 [0, 1]` dan diperhalus dengan **Gaussian Filter ($\sigma = 1{,}0$)**. (*Contrast stretching persentil 2%–98% tersedia secara opsional dan dimatikan secara default agar skala intensitas konsisten antarlevel blur.*)
+2. **Binerisasi & Pembersihan:** Menggunakan **Otsu Thresholding**, diikuti morfologi **Opening (`disk(2)`)**, **Hole Filling**, dan **Area Filtering (`min_area=15` px)**. (`closing_radius` diset default `0` karena *hole filling* sudah menutup lubang internal, sedangkan *closing* berisiko menautkan sel berdekatan.)
+3. **Euclidean Distance Transform (EDT):** Setiap piksel foreground dihitung jaraknya ke background terdekat ($D(p)$). Pusat sel memiliki nilai tertinggi.
+4. **Ekstraksi Marker (4 Metode yang Dibandingkan):**
+   * **Baseline (Otsu):** Mask biner langsung dihitung dengan *Connected Components* (`ndi.label`) tanpa watershed.
+   * **Strategi M1 — Local Maxima (`min_distance=8` default; sweep `{5, 8, 12}`):** Mencari puncak lokal EDT dengan `threshold_abs=2.0` piksel dan `exclude_border=False` agar sel terisolasi maupun sel tepi tidak terhapus.
+   * **Strategi M2 — $h$-Maxima (`h=3.0` default; sweep `{1.0, 3.0, 5.0}`):** Menekan puncak lokal dangkal berkedalaman $< h$ memakai rekonstruksi geodesik dan pelabelan 8-konektivitas.
+   * **Strategi M3 — Distance Thresholding + Erosi (`distance_threshold=10.0`, `n_iter=6` default; sweep `{3, 6, 10}`):** Memotong inti peta jarak $D \ge 10{,}0$ lalu melakukan erosi biner berulang untuk memisahkan jembatan antarsel.
+   *(M1, M2, dan M3 menjamin setiap komponen terhubung di mask foreground memiliki minimal 1 marker agar tidak ada sel terisolasi yang terhapus oleh watershed.)*
+5. **Marker-Controlled Watershed & Post-processing:** Simulasi penggenangan dijalankan pada `-EDT` dalam batas `cleaned_mask`, lalu fragmen pasca-pemisahan `< 15` piksel dibuang sebelum menghitung jumlah label unik.
 
 ---
 
-## 3. Dataset yang Dipakai
+## 3. Dataset yang Dipakai (`data/`)
 
-* **Nama Dataset:** Broad Bioimage Benchmark Collection — **BBBC005 v1** (koleksi standar internasional dari Broad Institute of Harvard & MIT).
-* **Karakteristik Citra:** Citra sintetis sel mamalia berukuran $696 \times 520$ piksel.
-* **Protokol Sampling Terstratifikasi (144 Citra):**
-  Untuk memastikan pengujian adil dan efisien di CPU tanpa perlu download puluhan gigabyte:
-  * **Kepadatan Rendah:** 1 dan 6 sel per citra (sel jarang bersentuhan).
-  * **Kepadatan Sedang:** 27 dan 52 sel per citra (mulai sering nempel).
-  * **Kepadatan Tinggi:** 74 dan 100 sel per citra (membentuk kluster rapat).
-  * **Tingkat Blur/Defokus:** $F_1$ (tajam 100%), $F_7$ (agak blur), $F_{17}$ (blur sedang), dan $F_{32}$ (sangat blur).
-  * Tiap kombinasi diambil 6 sampel replika acak ($s01$ sampai $s06$).
-* **Ground-Truth Mask:** 36 citra pada kondisi tajam ($F_1$) digunakan untuk mengukur akurasi bentuk spasial (IoU dan Dice).
-
----
-
-## 4. Hasil Eksperimen Nyata: Bagaimana Performanya?
-
-Eksperimen sudah dijalankan pada 144 citra uji. Hasil kuantitatif dari `results/metrics_summary.csv` adalah sebagai berikut:
-
-| Metode / Strategi | MAE (Error Rata-rata) | MAPE (%) | RMSE | Korelasi Pearson ($r$) | Under-Seg Ratio (USR) | Keterangan Singkat |
-|---|:---:|:---:|:---:|:---:|:---:|---|
-| **Baseline (Otsu Saja)** | 34.04 sel | 48.56% | 48.53 | 0.3128 | 78.54% | Meleset parah saat sel padat. |
-| **M1 (Local Maxima)** | **18.40 sel** | **23.65%** | **32.18** | 0.7020 | **42.44%** | **Paling akurat & error paling rendah.** |
-| **M2 ($h$-Maxima)** | 22.40 sel | 32.05% | 35.10 | **0.7449** | 51.52% | Korelasi paling linier & stabil. |
-| **M3 (Erosi Morfologi)** | 33.19 sel | 48.49% | 47.61 | 0.3610 | 76.57% | Kurang efektif, mirip baseline. |
-
-### Poin Analisis Utama:
-1. **MCW Berhasil Memotong Error Separuhnya:**  
-   Metode M1 berhasil memangkas error rata-rata dari 34 sel (Baseline) menjadi **18.4 sel** (penurunan error ~46%). Angka MAPE turun dari 48.5% menjadi **23.6%**.
-2. **Kenapa Baseline Gagal?**  
-   Rasio *under-segmentation* (USR) Baseline mencapai **78.5%**. Artinya pada 78% sampel, sistem mengira jumlah sel lebih sedikit dari aslinya karena gumpalan sel tidak terpecah.
-3. **M1 vs M2:**  
-   * **M1** unggul dalam menghitung sel individual secara tepat karena radius minimum $r_{\min}$ sangat cocok dengan ukuran rata-rata inti sel BBBC005.
-   * **M2** punya keunggulan korelasi Pearson paling tinggi ($r = 0.745$), artinya prediksinya paling konsisten mengikuti tren kenaikan jumlah sel asli, dan tidak gampang memunculkan marker palsu saat citra terkena blur.
-4. **Kenapa M3 Kurang Optimal?**  
-   Operasi erosi seragam cenderung menghapus sel-sel kecil sebelum berhasil memisahkan sel-sel besar yang menempel rapat.
-5. **Dampak Defokus (Blur):**  
-   Pada blur berat ($F_{32}$), semua metode mengalami kenaikan error karena batas intensitas sel melebar dan kontur gradien menghilang. Namun M1 dan M2 tetap jauh lebih baik dibanding baseline.
+* **Nama Dataset:** Broad Bioimage Benchmark Collection — **BBBC005 v1**.
+* **Dimensi:** $520 \times 696$ piksel (tinggi $\times$ lebar), grayscale 8-bit.
+* **Protokol Sampling Terstratifikasi (`144` Citra `w2`):**
+  * **Kepadatan Rendah:** $C \in \{1, 5\}$ sel per citra (`48` citra).
+  * **Kepadatan Sedang:** $C \in \{27, 53\}$ sel per citra (`48` citra).
+  * **Kepadatan Tinggi:** $C \in \{74, 100\}$ sel per citra (`48` citra).
+  * **Tingkat Blur/Defokus:** $F \in \{1, 7, 17, 32\}$ (`36` citra per level blur).
+  * Tiap kombinasi $(C, F)$ memiliki 6 replika (`s01`–`s06`). Keempat level blur untuk $(C, s)$ yang sama merupakan variasi blur dari **36 tata letak sel unik**.
+* **Ground-Truth Mask (`data/masks/`):** `36` mask foreground biner pada $F_1$ (mengukur fidelitas foreground Otsu melalui IoU & Dice, bukan pemisahan sel individual).
 
 ---
 
-## 5. Bentuk Luaran Proyek (Deliverables yang Harus Ada)
+## 4. Hasil Eksperimen Terkini (Setelah Perbaikan & Verifikasi)
 
-Supaya proyek ini tuntas dan siap dinilai dosen, luaran yang dihasilkan mencakup:
+### 4.1 Performa Global pada 144 Citra (`results/metrics_summary.csv` & `results/benchmark_comparison.csv`)
 
-1. **Kode Sumber Modular (`src/`):**
-   * Script Python bersih, berstruktur rapi, dan bisa dijalankan ulang dengan satu perintah: `python -m src.run_experiments`.
+| Metode / Strategi | MAE (sel) | MAPE (%) | RMSE (sel) | Pearson $r$ | USR Neto | Rata-rata Waktu (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Baseline (Otsu)** | 34.035 | 48.56 | 48.526 | 0.3128 | 0.7854 | 32.74 |
+| **M1 (Local Maxima, $r_{\min}=8$)** | **15.771** | **18.97** | **27.805** | **0.8155** | **0.3635** | 90.48 |
+| **M2 ($h$-Maxima, $h=3.0$)** | 22.917 | 31.26 | 35.636 | 0.7447 | 0.5280 | 183.41 |
+| **M3 (Dist. Threshold + Erosi, $n_{\text{iter}}=6$)** | 30.312 | 42.35 | 44.236 | 0.5426 | 0.6995 | 89.89 |
+| *Referensi: CellProfiler (Bray et al., 2012)* | *12.618* | *38.92* | *18.781* | *0.9308* | *0.2912* | *—* |
+
+### 4.2 Ringkasan Parameter Sensitivity Sweep (`results/parameter_sweep.csv`)
+* **M1 (`r_min=5`):** Mencapai performa terbaik dari seluruh konfigurasi uji PCD (`MAE = 12.812`, `MAPE = 15.99%`, `RMSE = 24.187`, `r = 0.8308`, `OSR = 0.0125`), mendekati `MAE` CellProfiler (`12.618`) dengan `MAPE` lebih rendah (`15.99%` vs `38.92%`).
+* **M2 (`h=1.0` vs `5.0`):** Menurunkan $h$ memperbaiki akurasi dari `MAE = 25.243` ($h=5$) menjadi `19.083` ($h=1$, `r = 0.7807`).
+* **M3 (`n_iter=3, 6, 10`):** Menaikkan iterasi erosi menurunkan `MAE` secara bertahap dari `31.250` ($n=3$) menjadi `28.861` ($n=10$).
+
+### 4.3 Temuan Penting Lainnya
+* **Evaluasi Spasial $F_1$ (`results/spatial_summary.csv`):** Setelah bug hilangnya komponen pada M1 diperbaiki, keempat metode mencapai `mean_iou = 0.9661` dan `mean_dice = 0.9827` yang identik (validasi konsistensi mask foreground Otsu).
+* **Kepadatan Ekstrem ($C = 74 \to 100$):** Prediksi rata-rata semua metode turun saat $C$ naik ke `100` (mis. M1 `50.42 → 37.88`) karena foreground Otsu menyatu hingga 66–76% area citra (*binary EDT plateau collapse*).
+* **Keterbatasan Evaluasi:** Pada $C \ge 27$, masih mungkin terjadi *compensating errors* (sel tergabung dan sel terpecah yang saling meniadakan dalam jumlah akhir, seperti pada `SIMCEPImages_A07_C27_F1_s01_w2.TIF` di mana `Pred=27` muncul dari satu pasangan sel bergabung dan satu pecahan `424` px).
+
+---
+
+## 5. Daftar Luaran Proyek
+
+1. **Kode Sumber & Tes (`src/`, `tests/`):**
+   * `python -m unittest discover -s tests -v` (`12/12` tes lulus).
+   * `python -m src.run_experiments` (reproducible 100%).
 2. **Data & Grafik Evaluasi (`results/`):**
-   * `metrics_summary.csv` dan `metrics_detailed.csv` berisi seluruh angka evaluasi.
-   * Gambar publikasi di `results/figures/`:
-     * `fig1_method_comparison.png` (Perbandingan MAE & RMSE antar metode).
-     * `fig2_density_analysis.png` (Grafik performa pada sel sedikit vs padat).
-     * `fig3_blur_degradation.png` (Grafik ketahanan saat gambar makin blur).
-     * `fig4_pipeline_visual.png` (Kolase visual: Asli $\rightarrow$ Mask Otsu $\rightarrow$ EDT $\rightarrow$ Marker $\rightarrow$ Hasil Potongan Watershed).
-3. **Paper Ilmiah Format IEEE Conference (`paper/`):**
-   * Dokumen 6 halaman, format 2 kolom, Bahasa Indonesia baku.
-   * Struktur: Abstrak, Pendahuluan, Metodologi Matematis, Setup Eksperimen, Hasil & Pembahasan Kuantitatif, serta Kesimpulan.
-4. **Slide Presentasi & Demo Pengujian:**
-   * Menampilkan perbandingan visual sebelum vs sesudah watershed pada kasus sel bertumpuk.
+   * `metrics_summary.csv`, `metrics_detailed.csv`, `metrics_spatial_f1.csv`, `spatial_summary.csv`, `parameter_sweep.csv`, `benchmark_comparison.csv`.
+   * Grafik di `results/figures/`:
+     * `fig1_method_comparison_bar.png`
+     * `fig2_density_analysis.png`
+     * `fig3_blur_degradation.png`
+     * `fig4_segmentation_examples.png`
+     * `fig5_method_comparison_visual.png`
+3. **Paper Ilmiah IEEE Conference (`paper/` — ditunda ke Fase 06 menunggu persetujuan)** dan **Slide Presentasi (Fase 07)**.
