@@ -5,16 +5,24 @@ Fungsi:
 Menjalankan pipeline evaluasi secara batch deterministik pada subset BBBC005,
 mengumpulkan metrik kuantitatif (MAE, MAPE, RMSE, Pearson r, OSR, USR, IoU, Dice,
 runtime), menjalankan parameter sensitivity sweep & pembanding CellProfiler,
-mengekspor tabel CSV, dan menghasilkan seluruh grafik publikasi ilmiah.
+mengekspor tabel CSV, mencatat log lingkungan/runtime, dan menghasilkan seluruh
+grafik publikasi ilmiah pada skala cetak 1:1 IEEE.
 """
 
 import argparse
+import json
 from pathlib import Path
+import platform
+import sys
 import time
 from typing import Dict, List, Optional
+import cv2
+import matplotlib
 import numpy as np
 import pandas as pd
+import scipy
 import scipy.ndimage as ndi
+import skimage
 
 from src.dataset import (
     load_metadata_csv,
@@ -33,12 +41,18 @@ from src.markers import (
 )
 from src.watershed import apply_marker_controlled_watershed
 from src.metrics import calculate_counting_metrics, calculate_spatial_metrics
+from src.statistics_eval import (
+    evaluate_fallback_ablation,
+    evaluate_paired_statistics,
+    run_extended_sweep_and_validation,
+)
 from src.visualizer import (
     plot_method_comparison_bar,
     plot_density_analysis_line,
     plot_blur_degradation_line,
     plot_pipeline_stages,
     plot_method_comparison_visual,
+    plot_pipeline_flowchart,
 )
 
 
@@ -198,6 +212,8 @@ def run_experiments(
     output_dir: Path | str = "results",
     metadata_csv: Path | str = "research/dataset/BBBC005_results_bray.csv",
     run_sweep: bool = True,
+    run_extended: bool = False,
+    flowchart_path: Optional[Path | str] = None,
 ) -> Dict[str, pd.DataFrame]:
     """Menjalankan seluruh eksperimen batch dan menyimpan CSV + grafik ke output_dir."""
     print("=" * 65)
@@ -256,7 +272,6 @@ def run_experiments(
             print(f"[ERROR] Gagal memproses {img_path.name}: {exc}")
             continue
 
-        # Simpan sampel representatif untuk kolase visual (C=27 pada F=1, s=1)
         if blur == 1 and cell_count in [27, 53] and sample_id == 1 and representative_sample is None:
             representative_sample = res
 
@@ -283,7 +298,6 @@ def run_experiments(
                 "runtime_ms": round(res["runtime_ms"][method_name], 3),
             })
 
-        # Eksperimen 4: Evaluasi Spasial IoU & Dice jika citra memiliki mask F1
         mask_path = masks_dir / img_path.name
         if mask_path.exists():
             gt_mask = load_mask(mask_path)
@@ -316,7 +330,6 @@ def run_experiments(
     df_long = pd.DataFrame(records)
     df_spatial = pd.DataFrame(spatial_records)
 
-    # Ringkasan Metrik Global
     summary_rows = []
     for method_name, grp in df_long.groupby("method", sort=False):
         metrics = calculate_counting_metrics(grp["gt_count"].values, grp["pred_count"].values)
@@ -342,7 +355,6 @@ def run_experiments(
     print("=" * 65)
     print(summary_df.to_string(index=False))
 
-    # Pembanding Eksternal CellProfiler (Bray et al., 2012) pada subset yang sama
     benchmark_df = summary_df.copy()
     if bray_subset is not None and not bray_subset.empty:
         processed_names = set(df_long["filename"].unique())
@@ -387,8 +399,8 @@ def run_experiments(
         sweep_df.to_csv(out_path / "parameter_sweep.csv", index=False)
         print(sweep_df.to_string(index=False))
 
-    # Visualisasi Grafik
-    print("\nMenghasilkan visualisasi grafik dan kolase tahapan...")
+    # Visualisasi Grafik (skala cetak 1:1 IEEE)
+    print("\nMenghasilkan visualisasi grafik dan kolase tahapan (skala cetak 1:1 IEEE)...")
     plot_method_comparison_bar(summary_df, figures_dir / "fig1_method_comparison_bar.png")
     plot_density_analysis_line(df_long, figures_dir / "fig2_density_analysis.png")
     plot_blur_degradation_line(df_long, figures_dir / "fig3_blur_degradation.png")
@@ -413,9 +425,56 @@ def run_experiments(
             output_path=figures_dir / "fig5_method_comparison_visual.png",
         )
 
+    if flowchart_path is not None:
+        plot_pipeline_flowchart(flowchart_path)
+
+    core_elapsed = time.time() - start_time
+
+    stat_df = pd.DataFrame()
+    ext_sweep_df = pd.DataFrame()
+    val_df = pd.DataFrame()
+    fallback_df = pd.DataFrame()
+    if run_extended:
+        print("\nMenjalankan analisis lanjutan (uji Wilcoxon/bootstrap, sapuan diperluas, LOLO CV, ablasi fallback)...")
+        stat_df = evaluate_paired_statistics(df_long)
+        stat_df.to_csv(out_path / "statistical_tests.csv", index=False)
+        ext_sweep_df, val_df = run_extended_sweep_and_validation(image_files)
+        ext_sweep_df.to_csv(out_path / "extended_sweep.csv", index=False)
+        val_df.to_csv(out_path / "validation_lolo.csv", index=False)
+        fallback_df = evaluate_fallback_ablation(image_files)
+        fallback_df.to_csv(out_path / "fallback_ablation.csv", index=False)
+
     total_time = time.time() - start_time
-    print(f"\n[SUKSES] Seluruh eksperimen selesai dieksekusi dalam {total_time:.2f} detik!")
+    env_record = {
+        "python_version": platform.python_version(),
+        "platform": platform.platform(),
+        "processor": platform.processor(),
+        "libraries": {
+            "numpy": np.__version__,
+            "scipy": scipy.__version__,
+            "scikit-image": skimage.__version__,
+            "opencv-python": cv2.__version__,
+            "pandas": pd.__version__,
+            "matplotlib": matplotlib.__version__,
+        },
+        "timer_scope": {
+            "per_method_ms": "Dimulai setelah pembacaan TIFF; Baseline mencakup Gaussian+Otsu+morfologi+CC; M1-M3 masing-masing mencakup Gaussian+Otsu+morfologi+EDT+marker+watershed+filter luas (tahap bersama tidak aditif).",
+            "core_elapsed_sec": round(core_elapsed, 2),
+            "total_elapsed_sec": round(total_time, 2),
+            "run_sweep": run_sweep,
+            "run_extended": run_extended,
+        },
+        "mean_runtime_ms": {
+            row["method"]: row["mean_runtime_ms"] for row in summary_rows
+        },
+    }
+    (out_path / "runtime_environment.json").write_text(
+        json.dumps(env_record, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+    print(f"\n[SUKSES] Seluruh eksperimen selesai dieksekusi dalam {total_time:.2f} detik (inti: {core_elapsed:.2f}s)!")
     print(f"Hasil kuantitatif tersimpan di: {out_path / 'metrics_summary.csv'}")
+    print(f"Log lingkungan & runtime di: {out_path / 'runtime_environment.json'}")
     print(f"Grafik tersimpan di: {figures_dir}/")
 
     return {
@@ -425,6 +484,10 @@ def run_experiments(
         "spatial_summary": spatial_summary,
         "sweep": sweep_df,
         "benchmark": benchmark_df,
+        "statistics": stat_df,
+        "extended_sweep": ext_sweep_df,
+        "validation": val_df,
+        "fallback_ablation": fallback_df,
     }
 
 
@@ -434,6 +497,8 @@ def main():
     parser.add_argument("--output-dir", default="results", help="Direktori output CSV dan figures/")
     parser.add_argument("--metadata-csv", default="research/dataset/BBBC005_results_bray.csv", help="Path CSV benchmark Bray")
     parser.add_argument("--no-sweep", action="store_true", help="Lewati parameter sensitivity sweep")
+    parser.add_argument("--extended", action="store_true", help="Jalankan uji statistik, sapuan diperluas, LOLO CV, dan ablasi fallback")
+    parser.add_argument("--flowchart", default=None, help="Path opsional untuk meregenerasi diagram alir pipeline (mis. paper/fig0_pipeline_flowchart.png)")
     args = parser.parse_args()
 
     run_experiments(
@@ -441,6 +506,8 @@ def main():
         output_dir=args.output_dir,
         metadata_csv=args.metadata_csv,
         run_sweep=not args.no_sweep,
+        run_extended=args.extended,
+        flowchart_path=args.flowchart,
     )
 
 

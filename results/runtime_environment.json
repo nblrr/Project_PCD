@@ -1,0 +1,26 @@
+{
+  "python_version": "3.14.5",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "libraries": {
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "scikit-image": "0.26.0",
+    "opencv-python": "5.0.0",
+    "pandas": "3.0.3",
+    "matplotlib": "3.11.0"
+  },
+  "timer_scope": {
+    "per_method_ms": "Dimulai setelah pembacaan TIFF; Baseline mencakup Gaussian+Otsu+morfologi+CC; M1-M3 masing-masing mencakup Gaussian+Otsu+morfologi+EDT+marker+watershed+filter luas (tahap bersama tidak aditif).",
+    "core_elapsed_sec": 234.58,
+    "total_elapsed_sec": 234.58,
+    "run_sweep": true,
+    "run_extended": false
+  },
+  "mean_runtime_ms": {
+    "Baseline (Otsu)": 62.02,
+    "M1 (Local Maxima)": 159.11,
+    "M2 (h-Maxima)": 307.1,
+    "M3 (Erosion)": 157.31
+  }
+}

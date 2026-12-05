@@ -75,14 +75,17 @@ Opsi CLI tambahan:
 * `--output-dir <path>` (default: `results`)
 * `--metadata-csv <path>` (default: `research/dataset/BBBC005_results_bray.csv`)
 * `--no-sweep` (lewati parameter sensitivity sweep untuk eksekusi cepat)
+* `--extended` (jalankan uji statistik Wilcoxon/bootstrap n=36, sapuan diperluas, LOLO CV, dan ablasi fallback)
+* `--flowchart <path>` (regenerasi diagram alir pipeline skala cetak 1:1 IEEE, mis. `paper/fig0_pipeline_flowchart.png`)
 
 Luaran eksperimen tersimpan di `results/`:
 * `results/metrics_summary.csv` — Ringkasan metrik global & rata-rata runtime per metode.
 * `results/metrics_detailed.csv` — Hasil lengkap per citra $\times$ metode (576 baris).
 * `results/metrics_spatial_f1.csv` & `results/spatial_summary.csv` — Evaluasi foreground IoU & Dice pada 36 citra $F_1$.
-* `results/parameter_sweep.csv` — Parameter sensitivity sweep (10 konfigurasi).
+* `results/parameter_sweep.csv` — Parameter sensitivity sweep awal (10 konfigurasi).
 * `results/benchmark_comparison.csv` — Perbandingan metode PCD dengan referensi CellProfiler (Bray et al., 2012).
-* `results/figures/` — Grafik & kolase visual (`fig1_method_comparison_bar.png` s.d. `fig5_method_comparison_visual.png`).
+* `results/statistical_tests.csv`, `results/extended_sweep.csv`, `results/validation_lolo.csv`, `results/fallback_ablation.csv`, `results/runtime_environment.json` — Luaran analisis lanjutan & log lingkungan.
+* `results/figures/` — Grafik & kolase visual skala cetak 1:1 IEEE (`fig1_method_comparison_bar.png` s.d. `fig5_method_comparison_visual.png`).
 
 ---
 
@@ -121,8 +124,10 @@ PCD_PROJECT/
 │   ├── markers.py                             # [A3] EDT & strategi marker M1, M2, M3
 │   ├── watershed.py                           # [A3] Marker-controlled watershed + filter min_area
 │   ├── metrics.py                             # [A4] MAE, MAPE, RMSE, Pearson r, OSR, USR, IoU, Dice
-│   ├── visualizer.py                          # [A4] Grafik perbandingan & kolase visual
-│   └── run_experiments.py                     # [A1] Runner eksperimen batch & sweep
+│   ├── statistics_eval.py                     # [A4] Uji Wilcoxon/bootstrap n=36, sapuan diperluas, LOLO CV, ablasi fallback
+│   ├── visualizer.py                          # [A4] Grafik 1:1 IEEE, kolase visual, & diagram alir
+│   ├── statistics_eval.py                     # [A4] Uji Wilcoxon/bootstrap, LOLO CV, ablasi fallback
+│   └── run_experiments.py                     # [A1] Runner eksperimen batch, sweep, & log lingkungan
 │
 ├── tests/                                     # Pengujian unit & regresi
 │   └── test_pipeline.py
@@ -141,7 +146,8 @@ PCD_PROJECT/
 │   └── figures/
 │
 └── paper/                                     # Artikel ilmiah IEEE & diagram alir (di-ignore git)
-    ├── paper_ieee_bbbc005.docx
+    ├── Paper_PCD_Kel-2.docx
+    ├── build_ieee_paper.py
     └── fig0_pipeline_flowchart.png
 ```
 

@@ -19,7 +19,7 @@ def compute_distance_transform(binary_mask: np.ndarray) -> np.ndarray:
     """Menghitung Euclidean Distance Transform (EDT) pada foreground mask.
 
     Rumus: D(p) = min_{q in Background} ||p - q||_2
-    Nilai puncak lokal merepresentasikan pusat massa/geometri sel.
+    Nilai puncak lokal merupakan kandidat pusat geometris objek pada mask biner.
     """
     return ndi.distance_transform_edt(binary_mask)
 
@@ -60,19 +60,21 @@ def marker_strategy_m1_local_maxima(
 ) -> Tuple[np.ndarray, int]:
     """Strategi M1: Deteksi puncak lokal langsung pada peta jarak EDT.
 
-    Menggunakan ambang absolut berbasis radius minimum sel (threshold_abs) dan
-    exclude_border=False agar sel terisolasi di dekat kluster padat maupun sel
-    di tepi citra tidak terhapus.
+    Menggunakan jendela persegi metrik Chebyshev berjari-jari min_distance
+    (ukuran 2*r_min + 1 per sumbu), pertidaksamaan ketat D(p) > threshold_abs
+    sesuai implementasi skimage.feature.peak_local_max, seleksi antarpuncak
+    dengan jarak minimum r_min, exclude_border=False, serta jaminan >=1 marker
+    per komponen 4-terhubung pada mask latar depan.
 
     Args:
         distance_map: Peta jarak Euclidean.
-        min_distance: Radius supresi antarpuncak (divariasikan {5, 8, 12}).
-        threshold_abs: Ambang jarak minimum absolut (piksel).
+        min_distance: Jarak minimum supresi antarpuncak dalam metrik Chebyshev.
+        threshold_abs: Ambang jarak minimum absolut ketat D(p) > threshold_abs (piksel).
         threshold_rel: Ambang relatif opsional terhadap max(distance_map).
         exclude_border: Abaikan puncak di dekat tepi citra (default False).
         mask: Mask biner foreground opsional untuk menjamin >=1 marker/komponen.
     Returns:
-        markers: Array integer berisi label unik untuk setiap benih sel.
+        markers: Array integer berisi label unik untuk setiap benih marker.
         num_markers: Jumlah marker yang terdeteksi.
     """
     fg_mask = (mask > 0) if mask is not None else (distance_map > 0)
@@ -98,16 +100,18 @@ def marker_strategy_m2_h_maxima(
     h: float = 3.0,
     mask: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, int]:
-    """Strategi M2: h-Maxima Transform untuk menekan false peaks lokal.
+    """Strategi M2: h-Maxima Transform berbasis rekonstruksi dilasi geodesik.
 
-    HMAX_h(f) mengekstrak puncak regional dari rekonstruksi dilasi geodesik
-    R^delta_f(f - h), sehingga semua puncak lokal dengan kedalaman kurang dari h
-    ditekan. Pelabelan plateau memakai 8-konektivitas agar konsisten dengan
-    definisi ketetanggaan h_maxima.
+    Memanggil skimage.morphology.h_maxima(distance_map, h) yang menghitung
+    masker biner B_h(p) = 1[D(p) - R^delta_D(D - h - eps_D)(p) >= h] untuk
+    0 < h <= max(D) - min(D), dengan koreksi resolusi numerik float64
+    eps_D(p) = 2 * finfo(float64).resolution * |D(p)| (dan B_h = 0 jika h
+    melebihi rentang D). Komponen B_h dilabeli dengan 8-konektivitas, lalu
+    ditambahkan satu marker cadangan per komponen latar depan tanpa marker.
 
     Args:
-        distance_map: Peta jarak Euclidean.
-        h: Ketinggian supresi puncak (divariasikan {1, 3, 5}).
+        distance_map: Peta jarak Euclidean (float64).
+        h: Ketinggian ambang supresi puncak (divariasikan {1.0, 3.0, 5.0}).
         mask: Mask biner foreground opsional agar komponen kecil (EDT <= h) tetap terjaga.
     Returns:
         markers: Array integer berlabel unik.
@@ -131,9 +135,12 @@ def marker_strategy_m3_morphological_erosion(
     """Strategi M3: Distance Thresholding diikuti Erosi Morfologi Berulang.
 
     Tahapan:
-    1. Binerisasi inti berdasarkan peta jarak: B_core = {p : D(p) >= distance_threshold}.
-    2. Erosi morfologi berulang: (B_core (-) K)^n_iter untuk memutus jembatan antarsel.
-    3. Pelabelan marker dan fallback 1 marker per komponen agar sel kecil tetap terhitung.
+    1. Binerisasi inti berdasarkan peta jarak: B_core = {p in FG : D(p) >= distance_threshold}.
+    2. Erosi morfologi berulang sebanyak n_iter kali memakai elemen penstruktur
+       bawaan SciPy (silang 3x3 / 4-konektivitas: pusat + empat tetangga aksial,
+       border_value=0); jika n_iter == 0, tahap erosi dilewati.
+    3. Pelabelan 8-konektivitas dan fallback 1 marker per komponen 4-terhubung
+       pada fg_mask yang belum memiliki marker.
 
     Args:
         binary_mask: Mask biner foreground.

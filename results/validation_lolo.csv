@@ -1,0 +1,9 @@
+grid,method,selected_param,apparent_mae,lolo_mae,split_train_mae,split_test_mae
+Original (10 configs),Baseline (Otsu),default,34.0347,34.0347,34.6111,33.4583
+Original (10 configs),M1 (Local Maxima),r_min=5,12.8125,12.8125,12.1806,13.4444
+Original (10 configs),M2 (h-Maxima),h=1.0,19.0833,19.0833,18.6806,19.4861
+Original (10 configs),M3 (Erosion),"D>=10,n=10",28.8611,28.8611,29.2361,28.4861
+Expanded (39 configs),Baseline (Otsu),default,34.0347,34.0347,34.6111,33.4583
+Expanded (39 configs),M1 (Local Maxima),r_min=4,11.375,11.375,10.7222,12.0278
+Expanded (39 configs),M2 (h-Maxima),h=0.25,11.2153,11.2153,11.6806,10.75
+Expanded (39 configs),M3 (Erosion),"D>=10,n=10",28.8611,28.8611,29.2361,28.4861

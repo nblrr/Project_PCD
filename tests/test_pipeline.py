@@ -1,8 +1,12 @@
 """Unit & regression tests for classical PCD cell counting pipeline."""
 
+from pathlib import Path
+import tempfile
 import unittest
 import numpy as np
-from skimage.morphology import disk
+import pandas as pd
+from PIL import Image
+from skimage.morphology import h_maxima, local_maxima, reconstruction
 
 from src.baseline import morphological_cleanup, baseline_otsu_counting, otsu_thresholding
 from src.dataset import parse_filename_metadata
@@ -16,6 +20,8 @@ from src.watershed import apply_marker_controlled_watershed
 from src.metrics import calculate_counting_metrics, calculate_spatial_metrics
 from src.preprocessing import contrast_stretching
 from src.run_experiments import run_single_image_pipeline
+from src.statistics_eval import evaluate_paired_statistics
+from src.visualizer import plot_method_comparison_bar, plot_pipeline_flowchart
 
 
 def make_disk_mask(shape, centers_radii):
@@ -29,18 +35,15 @@ def make_disk_mask(shape, centers_radii):
 
 class TestPipelineBugs(unittest.TestCase):
     def test_m1_preserves_small_isolated_cell_beside_large_clump(self):
-        # Large clump (radius 55 -> max EDT >= 55) + small isolated cell (radius 8)
         mask = make_disk_mask((200, 250), [(80, 80, 55), (160, 210, 8)])
         dist = compute_distance_transform(mask)
         markers, _ = marker_strategy_m1_local_maxima(dist, min_distance=8)
         labels, count = apply_marker_controlled_watershed(dist, markers, mask)
 
-        # Small cell center (160, 210) MUST be segmented (label > 0), not erased
         self.assertGreater(labels[160, 210], 0)
         self.assertGreaterEqual(count, 2)
 
     def test_m1_detects_border_touching_cell(self):
-        # Cell center only 3 pixels from top-left border
         mask = make_disk_mask((100, 100), [(3, 3, 10), (60, 60, 15)])
         dist = compute_distance_transform(mask)
         markers, _ = marker_strategy_m1_local_maxima(dist, min_distance=8)
@@ -50,7 +53,6 @@ class TestPipelineBugs(unittest.TestCase):
         self.assertGreaterEqual(count, 2)
 
     def test_m2_preserves_small_component_when_h_exceeds_peak(self):
-        # Small cell with radius 2 (peak EDT ~ 2.0) while h=3.0
         mask = make_disk_mask((80, 80), [(20, 20, 2), (55, 55, 15)])
         dist = compute_distance_transform(mask)
         markers, num_markers = marker_strategy_m2_h_maxima(dist, h=3.0, mask=mask)
@@ -60,8 +62,22 @@ class TestPipelineBugs(unittest.TestCase):
         self.assertGreaterEqual(num_markers, 2)
         self.assertGreaterEqual(count, 2)
 
+    def test_m2_matches_exact_thresholded_reconstruction_formula(self):
+        # Verify skimage h_maxima matches B_h(p) = 1[D(p) - R_D^delta(D - h - eps_D)(p) >= h]
+        # and differs from RegMax(D - R_D^delta(D - h)) on shallow peak at index 5.
+        d = np.array([0.0, 5.0, 4.0, 5.0, 0.0, 1.0, 0.0], dtype=np.float64)
+        h = 2.0
+        eps = 2.0 * np.finfo(np.float64).resolution * np.abs(d)
+        rec = reconstruction(d - h - eps, d, method="dilation")
+        formula_bh = (d - rec) >= h
+        actual = h_maxima(d, h=h).astype(bool)
+        erroneous_regmax_hdome = local_maxima(d - reconstruction(d - h, d, method="dilation")).astype(bool)
+
+        self.assertTrue(np.array_equal(actual, formula_bh))
+        self.assertFalse(actual[5])
+        self.assertTrue(erroneous_regmax_hdome[5])
+
     def test_m3_separates_overlapping_cells_with_distance_and_erosion(self):
-        # Two cells of radius 20 whose centers are 28 px apart (bridge half-width ~ 14 px)
         mask = make_disk_mask((120, 140), [(60, 50, 20), (60, 78, 20)])
         dist = compute_distance_transform(mask)
         markers, num_markers = marker_strategy_m3_morphological_erosion(
@@ -70,10 +86,9 @@ class TestPipelineBugs(unittest.TestCase):
         self.assertEqual(num_markers, 2)
 
     def test_morphological_cleanup_honors_closing_radius_when_nonzero(self):
-        # Two blocks separated by a 2-px gap should merge if closing_radius=2, stay separate if 0
         mask = np.zeros((40, 40), dtype=np.uint8)
         mask[10:30, 8:18] = 1
-        mask[10:30, 20:30] = 1  # 2-px gap at cols 18, 19
+        mask[10:30, 20:30] = 1
 
         no_close = morphological_cleanup(mask, opening_radius=1, closing_radius=0, min_area=10)
         with_close = morphological_cleanup(mask, opening_radius=1, closing_radius=2, min_area=10)
@@ -86,7 +101,6 @@ class TestPipelineBugs(unittest.TestCase):
         dist = compute_distance_transform(mask)
         markers = np.zeros_like(mask, dtype=np.int32)
         markers[40, 40] = 1
-        # Artificial tiny stray marker near the boundary producing < 15 px fragment
         markers[40, 57] = 2
         labels, count = apply_marker_controlled_watershed(
             dist, markers, mask, min_area=15
@@ -119,7 +133,6 @@ class TestPipelineBugs(unittest.TestCase):
         self.assertEqual((n1, n2, n3, ws_n), (0, 0, 0, 0))
 
     def test_m2_does_not_split_diagonal_eight_connected_plateau(self):
-        # 8-connected diagonal plateau with identical peak height must be 1 marker
         dist = np.zeros((10, 10), dtype=np.float64)
         dist[2:7, 2:7] = 2.0
         dist[4, 4] = 5.0
@@ -151,6 +164,43 @@ class TestPipelineBugs(unittest.TestCase):
         self.assertEqual(res1["pred_m1"], 5)
         self.assertEqual(res1["pred_m1"], res2["pred_m1"])
         self.assertTrue(np.array_equal(res1["labels_m1"] > 0, res1["cleaned_mask"] > 0))
+
+    def test_gt_count_does_not_leak_into_segmentation_labels(self):
+        img_path = "data/images/SIMCEPImages_A07_C27_F1_s01_w2.TIF"
+        res_a = run_single_image_pipeline(img_path, gt_count=27)
+        res_b = run_single_image_pipeline(img_path, gt_count=999)
+        for key in ("labels_base", "labels_m1", "labels_m2", "labels_m3"):
+            self.assertTrue(np.array_equal(res_a[key], res_b[key]))
+
+    def test_paired_statistics_exact_wilcoxon_and_bootstrap(self):
+        rows = []
+        for c in (27, 53):
+            for s in range(1, 7):
+                for f in (1, 7):
+                    rows.append({"cell_count": c, "sample_id": s, "blur": f, "method": "Baseline (Otsu)", "abs_error": 20.0 + s})
+                    rows.append({"cell_count": c, "sample_id": s, "blur": f, "method": "M1 (Local Maxima)", "abs_error": 5.0 + 0.5 * s})
+        stats = evaluate_paired_statistics(pd.DataFrame(rows), n_boot=2000, seed=42)
+        self.assertEqual(len(stats), 1)
+        row = stats.iloc[0]
+        self.assertGreater(row["delta_mae"], 0.0)
+        self.assertLessEqual(row["ci95_low"], row["delta_mae"])
+        self.assertLessEqual(row["delta_mae"], row["ci95_high"])
+        self.assertLess(row["p_holm"], 0.01)
+
+    def test_visualizer_outputs_ieee_print_scale_dimensions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bar_path = Path(tmp) / "bar.png"
+            flow_path = Path(tmp) / "flow.png"
+            df = pd.DataFrame([
+                {"method": "Baseline (Otsu)", "mae": 34.035},
+                {"method": "M1 (Local Maxima)", "mae": 15.771},
+            ])
+            plot_method_comparison_bar(df, bar_path)
+            plot_pipeline_flowchart(flow_path)
+            with Image.open(bar_path) as im1:
+                self.assertEqual(im1.size, (1035, 705))
+            with Image.open(flow_path) as im2:
+                self.assertEqual(im2.size, (2130, 975))
 
 
 if __name__ == "__main__":

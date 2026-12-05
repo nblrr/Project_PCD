@@ -1,0 +1,7 @@
+subset,method,components_total,strategy_markers,fallback_markers,pct_components_fallback,pct_markers_fallback,uncovered_fg_px_without_fallback
+Semua 144 citra,M1 (Local Maxima),1339,3975,0,0.0,0.0,0
+Semua 144 citra,M2 (h-Maxima),1339,2950,0,0.0,0.0,0
+Semua 144 citra,M3 (Erosion),1339,1867,8,0.597,0.427,10816
+Subset F=1 (36 citra),M1 (Local Maxima),355,1078,0,0.0,0.0,0
+Subset F=1 (36 citra),M2 (h-Maxima),355,795,0,0.0,0.0,0
+Subset F=1 (36 citra),M3 (Erosion),355,511,1,0.282,0.195,1520

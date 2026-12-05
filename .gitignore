@@ -8,6 +8,7 @@ env/
 
 AGENTS.MD
 docs/
+paper/
 audit/
 research/dataset/*.zip
 research/dataset/BBBC005_v1_ground_truth/

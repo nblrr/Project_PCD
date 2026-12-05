@@ -34,13 +34,15 @@ def gaussian_smoothing(
     img: np.ndarray,
     sigma: float = 1.0,
 ) -> np.ndarray:
-    """Menerapkan Gaussian filter 2D untuk mereduksi derau sebelum binerisasi.
+    """Menerapkan Gaussian filter 2D isotropik untuk mereduksi derau sebelum binerisasi.
 
-    Rumus: G(x, y) = (1 / 2*pi*sigma^2) * exp(-(x^2 + y^2) / (2*sigma^2))
-    
+    Model kontinu: G(x, y) = (1 / (2*pi*sigma^2)) * exp(-(x^2 + y^2) / (2*sigma^2)).
+    Implementasi diskret SciPy menggunakan truncate=4.0 (radius kernel 4 piksel
+    untuk sigma=1.0, yakni 9 sampel per sumbu) dan mode batas 'reflect'.
+
     Args:
         img: Citra input float64.
-        sigma: Standar deviasi kernel Gaussian (dikalibrasi berdasarkan level blur F).
+        sigma: Simpangan baku kernel Gaussian tetap lintas level blur (default 1.0 px).
     Returns:
         Citra hasil smoothing float64.
     """
