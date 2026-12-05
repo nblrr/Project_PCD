@@ -147,10 +147,6 @@ Project_PCD/
 ├── tests/                                     # Pengujian unit & regresi
 │   └── test_pipeline.py
 │
-├── data/                                      # Subset lokal 144 citra + 36 mask (di-ignore git; hasil download_subset.py)
-│   ├── images/
-│   └── masks/
-│
 └── results/                                   # Luaran CSV, log lingkungan, & figur eksperimen (di-track git)
     ├── metrics_summary.csv
     ├── metrics_detailed.csv
