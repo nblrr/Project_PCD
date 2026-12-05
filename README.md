@@ -119,19 +119,17 @@ Luaran eksperimen tersimpan di `results/`:
 Project_PCD/
 ├── README.md                                  # Dokumentasi utama & panduan menjalankan kode
 ├── requirements.txt                           # Dependensi Python (numpy, opencv, scipy, skimage, matplotlib, pandas)
-├── .gitignore                                 # Aturan ignore file data/zip besar & artefak lokal
+├── .gitignore                                
 │
-├── research/                                  # Metadata dataset & paper rujukan primer
+├── research/                                  # dataset & paper rujukan primer
 │   ├── dataset/
 │   │   ├── BBBC005_results_bray.csv           # Benchmark CellProfiler (9.600 baris)
-│   │   ├── BBBC005_v1_ground_truth.zip        # Arsip ground-truth mask F1 (di-ignore git; unduh manual)
-│   │   └── BBBC005_v1_images.zip              # Arsip penuh citra BBBC005 (di-ignore git; unduh manual)
 │   └── paper_rujukan/
 │       ├── 1991_PAMI_VincentSoille_watershed.pdf
 │       ├── Annotated_high-throughput_microscopy_image_sets_fo.pdf
 │       └── otsu1979.pdf
 │
-├── src/                                       # Kode sumber modular (100% klasik DIP)
+├── src/                                      
 │   ├── __init__.py
 │   ├── dataset.py                             # Parser nama file BBBC005, filter strata, loader citra/mask
 │   ├── download_subset.py                     # Ekstraktor selektif ZIP -> data/
@@ -144,10 +142,10 @@ Project_PCD/
 │   ├── visualizer.py                          # Grafik skala 1:1 IEEE, kolase visual, & diagram alir pipeline
 │   └── run_experiments.py                     # Runner eksperimen batch, sweep, & log lingkungan/runtime
 │
-├── tests/                                     # Pengujian unit & regresi
+├── tests/                                     
 │   └── test_pipeline.py
 │
-└── results/                                   # Luaran CSV, log lingkungan, & figur eksperimen (di-track git)
+└── results/                                 
     ├── metrics_summary.csv
     ├── metrics_detailed.csv
     ├── metrics_spatial_f1.csv
