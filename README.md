@@ -78,7 +78,7 @@ pip install -r requirements.txt
 ```
 
 ### C. Menyiapkan Subset Data (Ekstraksi Selektif dari Arsip ZIP Lokal)
-Unduh arsip BBBC005 v1 (`BBBC005_v1_images.zip` dan `BBBC005_v1_ground_truth.zip`) dari [Broad Bioimage Benchmark Collection](https://bbbc.broadinstitute.org/BBBC005) lalu letakkan di `research/dataset/`. Setelah itu jalankan:
+Unduh arsip BBBC005 v1 (`BBBC005_v1_images.zip` dan `BBBC005_v1_ground_truth.zip`) dari [Broad Bioimage Benchmark Collection](https://bbbc.broadinstitute.org/BBBC005) atau https://drive.google.com/drive/folders/1O8Bet2t8CmIxwOAIB-uGS67bNStPNxJY lalu letakkan di `research/dataset/`. Setelah itu jalankan:
 
 ```bash
 python -m src.download_subset
